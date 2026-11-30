@@ -22,8 +22,14 @@
 //   4. a program-scope `const` whose initializer is accepted
 //   5. a named import of an exported program-scope `const` from a module the Core's
 //      EXISTING resolver already opened (`mod.imports`) — no second resolver
+//   6. `Enum.Member` where `Enum` is a program-scope TypeScript `enum` (declared
+//      here, or a named import of an exported one) and `Member` is initialised with
+//      a string. Measured on Immich 3606144: `@Controller(RouteKey.Asset)` erased the
+//      prefix of 4 controllers and 42 of the 254 operations of the official OpenAPI
+//      contract were absent at their declared path.
 //
-// Everything else is unknown, deliberately: `let`/`var`, calls, member reads,
+// Everything else is unknown, deliberately: `let`/`var`, calls, every OTHER member
+// read (an object property can be reassigned; an enum member cannot),
 // `process.env`, external packages, unresolved aliases, cycles, depth.
 import { parseModule } from './extract.js';
 
@@ -77,6 +83,41 @@ function importedBindingOf(mod, local) {
       return { name: imported.name, source: node.source.value };
     }
   }
+  return null;
+}
+
+// Every program-scope TypeScript `enum NAME { … }` block in a module. `exportedOnly`
+// is the same visibility rule as `exportedConstInit`: a named import may only read
+// what the other module actually exports. Declaration merging (`enum E {…}` twice)
+// is legal TypeScript, so every block is returned, not the first.
+function programEnums(mod, name, exportedOnly) {
+  const out = [];
+  for (const node of mod?.ast?.program?.body ?? []) {
+    const exported = node.type === 'ExportNamedDeclaration';
+    if (exportedOnly && !exported) continue;
+    const decl = exported ? node.declaration : node;
+    if (decl?.type === 'TSEnumDeclaration' && decl.id?.name === name) out.push(decl);
+  }
+  return out;
+}
+
+// The string an enum member is initialised with, or null. ONLY a string: a numeric
+// or auto-numbered member (`enum E { A }` is 0) is not a URL segment anyone routes
+// on, and a computed initializer (`A = prefix()`) is not forced at build time.
+// Babel 7 hangs the members on the declaration, Babel 8 on its `body` — both are
+// read so a parser upgrade cannot silently turn every enum prefix back into a
+// declared boundary.
+function enumMemberString(decls, member) {
+  for (const decl of decls)
+    for (const m of decl.members ?? decl.body?.members ?? []) {
+      const key = m.id?.type === 'Identifier' ? m.id.name : m.id?.value;
+      if (key !== member) continue;
+      const init = m.initializer;
+      if (init?.type === 'StringLiteral') return init.value;
+      if (init?.type === 'TemplateLiteral' && init.expressions.length === 0)
+        return init.quasis[0].value.cooked;
+      return null;
+    }
   return null;
 }
 
@@ -136,6 +177,8 @@ export function staticPathsOf(node, mod, depth = 0, seen = new Set()) {
     const nextSeen = new Set(seen).add(key);
 
     const local = programConstInit(mod, node.name);
+    // const freezes the binding, not an array's contents; named arrays can escape.
+    if (local?.type === 'ArrayExpression') return null;
     if (local) return staticPathsOf(local, mod, depth + 1, nextSeen);
 
     const imported = importedBindingOf(mod, node.name);
@@ -149,11 +192,38 @@ export function staticPathsOf(node, mod, depth = 0, seen = new Set()) {
     const target = parseModule(file);
     if (!target || target.error) return null;
     const init = exportedConstInit(target, imported.name);
-    if (!init) return null;
+    if (!init || init.type === 'ArrayExpression') return null;
     return staticPathsOf(init, target, depth + 1, nextSeen);
   }
 
-  // Everything else — calls, member reads, `process.env`, conditionals, `let`
+  // 6 — `Enum.Member`, non-computed, on a plain identifier. A TS enum is the one
+  // member read whose value the language itself freezes; `ROUTES.detail` on an
+  // object literal is NOT accepted, because nothing stops `ROUTES.detail = …`.
+  if (
+    node.type === 'MemberExpression' &&
+    !node.computed &&
+    node.object?.type === 'Identifier' &&
+    node.property?.type === 'Identifier'
+  ) {
+    const local = programEnums(mod, node.object.name, false);
+    if (local.length) {
+      const value = enumMemberString(local, node.property.name);
+      return value == null ? null : [value];
+    }
+    const imported = importedBindingOf(mod, node.object.name);
+    if (!imported) return null;
+    const file = mod?.imports?.get(node.object.name);
+    if (!file) return null;
+    const target = parseModule(file);
+    if (!target || target.error) return null;
+    const value = enumMemberString(
+      programEnums(target, imported.name, true),
+      node.property.name,
+    );
+    return value == null ? null : [value];
+  }
+
+  // Everything else — calls, other member reads, `process.env`, conditionals, `let`
   // bindings (which never reach here because `programConstInit` requires `const`),
   // and any expression this grammar does not name.
   return null;

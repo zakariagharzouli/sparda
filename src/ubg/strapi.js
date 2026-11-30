@@ -62,21 +62,51 @@ export function extractStrapi(cwd, entryDir) {
   const unknownHandlers = [];
   const scannedFiles = [];
   const apiRoot = path.resolve(cwd, entryDir || 'src/api');
+  const unread = (dir) => {
+    const file = relOf(cwd, dir);
+    unknownHandlers.push({
+      kind: 'UnknownHandler',
+      via: 'unreadable-source-directory',
+      file,
+      target: null,
+    });
+    skipped.push({ reason: 'source directory cannot be read', file, risk: 'high' });
+  };
 
-  for (const apiName of apiChildren(apiRoot)) {
+  for (const apiName of apiChildren(apiRoot, unread)) {
     const apiDir = path.join(apiRoot, apiName);
     const routesDir = path.join(apiDir, 'routes');
-    for (const file of filesIn(routesDir)) {
+    for (const file of filesIn(routesDir, unread)) {
       const mod = parseModule(file);
       const rel = relOf(cwd, file);
       if (mod.error) {
-        skipped.push({ reason: `${mod.error} in ${rel}`, file: rel });
+        unknownHandlers.push({
+          kind: 'UnknownHandler',
+          via: 'unreadable-strapi-registration',
+          target: null,
+          file: rel,
+          line: null,
+        });
+        skipped.push({ reason: `${mod.error} in ${rel}`, file: rel, risk: 'high' });
         continue;
       }
       const exported = moduleExportValue(mod.ast);
-      if (!exported) continue;
+      const declare = (reason, line = null) => {
+        unknownHandlers.push({
+          kind: 'UnknownHandler',
+          via: 'unreadable-strapi-registration',
+          target: null,
+          file: rel,
+          line,
+        });
+        skipped.push({ reason, file: rel, line, risk: 'high' });
+      };
+      if (!exported) {
+        declare('route module export cannot be read');
+        continue;
+      }
 
-      const defs = routeDefsOf(exported, apiName, apiDir);
+      const defs = routeDefsOf(exported, apiName, apiDir, declare);
       if (!defs.length) continue;
 
       for (const def of defs) {
@@ -150,11 +180,19 @@ export function extractStrapi(cwd, entryDir) {
 
 // Every route this export declares → a normalized def. Handles both the custom `{ routes: [...] }`
 // table and a `createCoreRouter(uid)` call (unrolled to its CRUD table).
-function routeDefsOf(exported, apiName, apiDir) {
+function routeDefsOf(exported, apiName, apiDir, declare) {
   // createCoreRouter('api::a.b') → the 5-row CRUD table
   const coreUid = coreRouterUid(exported);
   if (coreUid) {
-    const plural = pluralNameOf(apiDir) ?? `${apiName}s`;
+    if (exported.arguments.length > 1) {
+      declare('core router options cannot be resolved', exported.loc?.start.line ?? null);
+      return [];
+    }
+    const plural = pluralNameOf(apiDir);
+    if (plural === null) {
+      declare('core router plural name cannot be read', exported.loc?.start.line ?? null);
+      return [];
+    }
     const table = tableOfUid(coreUid);
     return CORE_CRUD.map(([action, method, suffix]) => ({
       method,
@@ -170,15 +208,36 @@ function routeDefsOf(exported, apiName, apiDir) {
   }
   // custom table: { routes: [ { method, path, handler, config } ] }
   const arr = objectProp(exported, 'routes');
-  if (arr?.type !== 'ArrayExpression') return [];
+  if (arr?.type !== 'ArrayExpression') {
+    declare('route array cannot be read', exported.loc?.start.line ?? null);
+    return [];
+  }
   const defs = [];
   for (const el of arr.elements) {
-    if (el?.type !== 'ObjectExpression') continue;
+    if (el?.type !== 'ObjectExpression') {
+      declare('route array element cannot be read', el?.loc?.start.line ?? null);
+      continue;
+    }
     const method = strLit(objectProp(el, 'method'))?.toLowerCase();
     const routePath = strLit(objectProp(el, 'path'));
     const handler = strLit(objectProp(el, 'handler'));
-    if (!method || !routePath) continue;
+    if (!method || !routePath) {
+      declare('route method or path cannot be read', el.loc?.start.line ?? null);
+      continue;
+    }
     const config = objectProp(el, 'config');
+    // Unknown options can change both identity and protection. Do not borrow
+    // the framework's defaults until absence has actually been established.
+    if (
+      el.properties.some((p) => p.type !== 'ObjectProperty' || p.computed) ||
+      new Set(el.properties.map((p) => p.key.name ?? p.key.value)).size !==
+        el.properties.length ||
+      !handler ||
+      !readableConfig(config)
+    ) {
+      declare('route handler or options cannot be read', el.loc?.start.line ?? null);
+      continue;
+    }
     defs.push({
       method,
       path: routePath,
@@ -191,6 +250,32 @@ function routeDefsOf(exported, apiName, apiDir) {
     });
   }
   return defs;
+}
+
+function readableConfig(config) {
+  if (config == null) return true; // omitted configuration is a real default
+  if (
+    config.type !== 'ObjectExpression' ||
+    config.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)
+  )
+    return false;
+  if (
+    new Set(config.properties.map((p) => p.key.name ?? p.key.value)).size !==
+    config.properties.length
+  )
+    return false;
+  const auth = objectProp(config, 'auth');
+  if (auth && !['BooleanLiteral', 'ObjectExpression'].includes(auth.type)) return false;
+  for (const key of ['policies', 'middlewares']) {
+    const arr = objectProp(config, key);
+    if (
+      arr &&
+      (arr.type !== 'ArrayExpression' ||
+        arr.elements.some((e) => e?.type !== 'StringLiteral'))
+    )
+      return false;
+  }
+  return true;
 }
 
 // `createCoreRouter('api::article.article')` (bare or `factories.createCoreRouter`) → the uid.
@@ -499,7 +584,7 @@ function relOf(cwd, abs) {
 }
 
 // immediate sub-directories of src/api (each is one API/content-type).
-function apiChildren(apiRoot) {
+function apiChildren(apiRoot, unread) {
   try {
     return fs
       .readdirSync(apiRoot, { withFileTypes: true })
@@ -507,16 +592,19 @@ function apiChildren(apiRoot) {
       .map((e) => e.name)
       .sort(cmp);
   } catch {
+    unread(apiRoot);
     return [];
   }
 }
 
 // source files directly in a dir (non-recursive — Strapi routes/controllers are flat).
-function filesIn(dir) {
+function filesIn(dir, unread) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    // An API may genuinely have no routes directory. Other errors are unread input.
+    if (error.code !== 'ENOENT') unread(dir);
     return [];
   }
   return entries

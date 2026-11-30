@@ -100,10 +100,14 @@ export async function runProve(opts) {
     blindHigh: blind.byRisk.critical + blind.byRisk.high,
     premise: premise.available
       ? {
-          verified: true,
+          // an oracle that declined part of its own domain ran, but did not verify
+          verified: !premise.partial,
           oracle: premise.oracle,
           probed: premise.probed,
           gaps: premise.gaps.length,
+          ...(premise.partial
+            ? { basis: 'unmeasured', unread: premise.unread, reason: premise.reason }
+            : {}),
         }
       : {
           verified: false,

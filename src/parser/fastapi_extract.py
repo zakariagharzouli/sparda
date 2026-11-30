@@ -294,8 +294,11 @@ class RouteSpecExtractor:
                             for kw in node.value.keywords:
                                 if kw.arg == 'prefix':
                                     val = self.get_lit_value(kw.value)
-                                    if val is not None:
-                                        r_prefix = val
+                                    if not isinstance(val, str):
+                                        raise ValueError("Unreadable APIRouter prefix; refusing to invent root")
+                                    r_prefix = val
+                                elif kw.arg is None:
+                                    raise ValueError("Unreadable APIRouter options; refusing to invent root")
                             router_prefixes[var_name] = r_prefix
 
         # 3. Trace routes and mounts
@@ -320,8 +323,11 @@ class RouteSpecExtractor:
                             for kw in call.keywords:
                                 if kw.arg == 'prefix':
                                     val = self.get_lit_value(kw.value)
-                                    if val is not None:
-                                        mount_prefix = val
+                                    if not isinstance(val, str):
+                                        raise ValueError("Unreadable include_router prefix; refusing to invent root")
+                                    mount_prefix = val
+                                elif kw.arg is None:
+                                    raise ValueError("Unreadable include_router options; refusing to invent root")
                             
                             resolved_file = import_map.get(router_name)
                             # Reconstruct cumulative prefix

@@ -69,11 +69,10 @@ describe('an array path registers EVERY route it names', () => {
     for (const r of stripe) expect(r.params).toEqual([]);
   });
 
-  it('an unreadable ELEMENT is declared, while its readable sibling still routes', () => {
-    // A mixed array is the hard case: one element resolves, one does not. Routing the
-    // readable one and declaring the other is the only reading that neither loses a
-    // route nor invents one.
-    expect(paths).toContain('post /webhooks/ok');
+  it('an unreadable ELEMENT declares the whole unresolved registration', () => {
+    // An incomplete path family is carried as a declared registration; no phantom
+    // root or partial success may conceal its unread sibling.
+    expect(paths).not.toContain('post /webhooks/ok');
     const decl = out.skipped.find((s) => /dynamic path/.test(s.reason));
     expect(decl).toBeTruthy();
     expect(decl.risk).toBe('high');

@@ -19,12 +19,22 @@ const VERBS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD
 // exists but isn't a static string/array we can evaluate — the SOUND response is to
 // NOT credit the guard (never a false PROVEN), handled in middlewareCovers().
 export function readMatcher(mod) {
-  if (!mod?.ast) return { patterns: null, unresolved: false };
+  if (!mod?.ast) return { patterns: null, unresolved: true };
   for (const node of mod.ast.program.body) {
     const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node;
     if (decl?.type !== 'VariableDeclaration') continue;
     for (const d of decl.declarations) {
-      if (d.id?.name !== 'config' || d.init?.type !== 'ObjectExpression') continue;
+      if (d.id?.name !== 'config') continue;
+      if (
+        d.init?.type !== 'ObjectExpression' ||
+        d.init.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)
+      )
+        return { patterns: null, unresolved: true };
+      if (
+        d.init.properties.filter((p) => (p.key.name ?? p.key.value) === 'matcher')
+          .length > 1
+      )
+        return { patterns: null, unresolved: true };
       const m = d.init.properties.find(
         (p) => (p.key?.name ?? p.key?.value) === 'matcher',
       );
@@ -106,6 +116,15 @@ export function extractNext(cwd, appDir) {
   const unknownHandlers = [];
   const scannedFiles = [];
   const seen = new Set();
+  const declareUnread = (abs, reason) => {
+    unknownHandlers.push({
+      kind: 'UnknownHandler',
+      via: 'unreadable-source',
+      file: rel(abs),
+      target: null,
+    });
+    skipped.push({ reason, file: rel(abs), risk: 'high' });
+  };
 
   // root middleware.ts — global gate over matched paths
   for (const mwName of ['middleware.ts', 'middleware.js', 'src/middleware.ts']) {
@@ -136,6 +155,21 @@ export function extractNext(cwd, appDir) {
       // for /dashboard would otherwise be credited as a guard on /api too. Carry the
       // matcher so the translator only attributes the guard to paths it truly covers.
       const { patterns, unresolved } = readMatcher(mod);
+      if (unresolved) {
+        unknownHandlers.push({
+          kind: 'UnknownHandler',
+          via: 'unreadable-middleware-matcher',
+          target: 'middleware',
+          file: rel(abs),
+          line: fn.line,
+        });
+        skipped.push({
+          reason: 'middleware matcher cannot be resolved',
+          file: rel(abs),
+          line: fn.line,
+          risk: 'high',
+        });
+      }
       globalMiddlewares.push({
         name: 'middleware',
         role: 'middleware',
@@ -159,6 +193,7 @@ export function extractNext(cwd, appDir) {
     try {
       items = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
+      declareUnread(dir, 'source directory cannot be read');
       return;
     }
     for (const item of items.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -267,11 +302,15 @@ export function extractNext(cwd, appDir) {
     try {
       src = fs.readFileSync(absFile, 'utf8');
     } catch {
+      declareUnread(absFile, 'potential server action source cannot be read');
       return;
     }
     if (!src.includes('use server')) return; // cheap pre-filter — never parse an ordinary component
     const mod = parseModule(absFile);
-    if (mod.error || !mod.ast) return;
+    if (mod.error || !mod.ast) {
+      declareUnread(absFile, 'server action source cannot be parsed');
+      return;
+    }
     const relFile = rel(absFile);
     const relNoExt = relFile.replace(/\.(t|j)sx?$/, '');
     const moduleLevel = (mod.ast.program.directives ?? []).some(

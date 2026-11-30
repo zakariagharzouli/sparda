@@ -5,14 +5,15 @@
     "premiseOracle": "convention",
     "premiseProbed": 591,
     "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseBasis": "unmeasured",
     "findings": 75,
-    "advisories": 52,
+    "advisories": 64,
     "findingsByRule": {
       "AGGREGATE_MEMBER_BYPASS": 1,
       "IRREVERSIBLE_OBSERVABLE": 5,
       "NON_ATOMIC_AGGREGATE_WRITE": 25,
       "OBJECT_SCOPE_UNPROVEN": 43,
+      "OWNER_SCOPE_ASYMMETRY": 12,
       "UNGUARDED_MUTATION": 5,
       "UNVALIDATED_CONSTRAINED_WRITE": 48
     },
@@ -20,11 +21,11 @@
     "dbReads": 552,
     "guards": 516,
     "guardsVerified": 516,
-    "coverage": 97.9,
+    "coverage": 88.7,
     "routeRisk": {
       "byRisk": {
         "critical": 2,
-        "high": 10,
+        "high": 112,
         "medium": 8,
         "low": 0
       },
@@ -64,44 +65,44 @@
     }
   },
   "novu": {
-    "verdict": "NOT_PROVEN",
-    "routes": 451,
+    "verdict": "PREMISE_GAP",
+    "routes": 403,
     "premiseOracle": "convention",
-    "premiseProbed": 365,
-    "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseProbed": 404,
+    "premiseGaps": 2,
+    "premiseBasis": "unmeasured",
     "findings": 4,
     "advisories": 3,
     "findingsByRule": {
       "IRREVERSIBLE_OBSERVABLE": 1,
       "UNGUARDED_MUTATION": 6
     },
-    "dbWrites": 69,
-    "dbReads": 1480,
-    "guards": 782,
-    "guardsVerified": 411,
-    "coverage": 12.4,
+    "dbWrites": 62,
+    "dbReads": 1400,
+    "guards": 704,
+    "guardsVerified": 371,
+    "coverage": 9.6,
     "routeRisk": {
       "byRisk": {
-        "critical": 0,
-        "high": 34,
-        "medium": 1438,
-        "low": 372
+        "critical": 2,
+        "high": 533,
+        "medium": 1358,
+        "low": 334
       },
       "blocked": [],
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 1860,
+      "occurrences": 1736,
       "filter": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 1860
+        "unmeasured": 1736
       },
       "data": {
         "linked": 0,
-        "empty": 60,
-        "unmeasured": 1800
+        "empty": 49,
+        "unmeasured": 1687
       },
       "linked": []
     },
@@ -117,7 +118,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 3660,
+      "unmeasuredRoles": 3423,
       "paths": []
     },
     "_pinned": {
@@ -126,45 +127,44 @@
     }
   },
   "cal.com": {
-    "verdict": "NOT_PROVEN",
-    "routes": 177,
+    "verdict": "PREMISE_GAP",
+    "routes": 147,
     "premiseOracle": "convention",
-    "premiseProbed": 1,
-    "premiseGaps": 0,
-    "premiseBasis": "measured",
-    "findings": 10,
-    "advisories": 3,
+    "premiseProbed": 155,
+    "premiseGaps": 12,
+    "premiseBasis": "unmeasured",
+    "findings": 11,
+    "advisories": 2,
     "findingsByRule": {
-      "AGGREGATE_MEMBER_BYPASS": 3,
-      "IRREVERSIBLE_OBSERVABLE": 1,
-      "UNVALIDATED_CONSTRAINED_WRITE": 9
+      "AGGREGATE_MEMBER_BYPASS": 2,
+      "UNVALIDATED_CONSTRAINED_WRITE": 11
     },
-    "dbWrites": 26,
-    "dbReads": 99,
-    "guards": 436,
-    "guardsVerified": 252,
-    "coverage": 93.7,
+    "dbWrites": 20,
+    "dbReads": 78,
+    "guards": 327,
+    "guardsVerified": 199,
+    "coverage": 49.4,
     "routeRisk": {
       "byRisk": {
-        "critical": 0,
-        "high": 16,
+        "critical": 12,
+        "high": 203,
         "medium": 0,
-        "low": 184
+        "low": 128
       },
       "blocked": [],
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 169,
+      "occurrences": 123,
       "filter": {
         "linked": 0,
-        "empty": 163,
+        "empty": 117,
         "unmeasured": 6
       },
       "data": {
         "linked": 0,
-        "empty": 23,
-        "unmeasured": 146
+        "empty": 17,
+        "unmeasured": 106
       },
       "linked": []
     },
@@ -180,7 +180,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 152,
+      "unmeasuredRoles": 112,
       "paths": []
     },
     "_pinned": {
@@ -190,27 +190,27 @@
   },
   "twenty": {
     "verdict": "NOT_PROVEN",
-    "routes": 579,
+    "routes": 587,
     "premiseOracle": "convention",
-    "premiseProbed": 122,
+    "premiseProbed": 142,
     "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseBasis": "unmeasured",
     "findings": 14,
     "advisories": 17,
     "findingsByRule": {
       "IRREVERSIBLE_OBSERVABLE": 31
     },
-    "dbWrites": 644,
+    "dbWrites": 643,
     "dbReads": 90,
-    "guards": 1868,
-    "guardsVerified": 583,
-    "coverage": 72.3,
+    "guards": 1861,
+    "guardsVerified": 581,
+    "coverage": 52,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 219,
+        "high": 589,
         "medium": 117,
-        "low": 1285
+        "low": 1280
       },
       "blocked": [
         "unresolved-workspace-module:twenty-shared entrypoint:DELETE /rest/metadata/viewFields/:id",
@@ -292,15 +292,15 @@
       }
     },
     "originCoverage": {
-      "occurrences": 1199,
+      "occurrences": 1208,
       "filter": {
         "linked": 0,
         "empty": 321,
-        "unmeasured": 878
+        "unmeasured": 887
       },
       "data": {
         "linked": 0,
-        "empty": 874,
+        "empty": 883,
         "unmeasured": 325
       },
       "linked": []
@@ -318,7 +318,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 1203,
+      "unmeasuredRoles": 1212,
       "paths": []
     },
     "_pinned": {
@@ -328,43 +328,43 @@
   },
   "immich": {
     "verdict": "PARTIAL",
-    "routes": 281,
+    "routes": 259,
     "premiseOracle": "convention",
-    "premiseProbed": 235,
+    "premiseProbed": 213,
     "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseBasis": "unmeasured",
     "findings": 0,
     "advisories": 7,
     "findingsByRule": {
       "IRREVERSIBLE_OBSERVABLE": 2,
       "UNGUARDED_MUTATION": 5
     },
-    "dbWrites": 419,
-    "dbReads": 238,
-    "guards": 459,
-    "guardsVerified": 459,
-    "coverage": 57.7,
+    "dbWrites": 416,
+    "dbReads": 232,
+    "guards": 452,
+    "guardsVerified": 452,
+    "coverage": 56.5,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 285,
-        "medium": 19,
+        "high": 303,
+        "medium": 11,
         "low": 0
       },
       "blocked": [],
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 1077,
+      "occurrences": 1068,
       "filter": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 1077
+        "unmeasured": 1068
       },
       "data": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 1077
+        "unmeasured": 1068
       },
       "linked": []
     },
@@ -380,7 +380,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 2154,
+      "unmeasuredRoles": 2136,
       "paths": []
     },
     "_pinned": {
@@ -390,41 +390,41 @@
   },
   "nocodb": {
     "verdict": "NOT_PROVEN",
-    "routes": 585,
+    "routes": 571,
     "premiseOracle": "convention",
-    "premiseProbed": 78,
+    "premiseProbed": 74,
     "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseBasis": "unmeasured",
     "findings": 13,
     "advisories": 0,
     "findingsByRule": {
       "IRREVERSIBLE_OBSERVABLE": 13
     },
-    "dbWrites": 63,
+    "dbWrites": 59,
     "dbReads": 5,
-    "guards": 899,
+    "guards": 881,
     "guardsVerified": 9,
-    "coverage": 48.4,
+    "coverage": 46.3,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 212,
+        "high": 226,
         "medium": 0,
-        "low": 890
+        "low": 872
       },
       "blocked": [],
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 130,
+      "occurrences": 120,
       "filter": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 130
+        "unmeasured": 120
       },
       "data": {
         "linked": 9,
-        "empty": 112,
+        "empty": 102,
         "unmeasured": 9
       },
       "linked": [
@@ -451,7 +451,7 @@
       "facts": 9,
       "resolved": 0,
       "unknown": 9,
-      "unmeasuredRoles": 139,
+      "unmeasuredRoles": 129,
       "paths": [
         "entrypoint:POST /api/v1/auth/password/change data session.* → UNKNOWN_ACCESS_PATH",
         "entrypoint:POST /api/v1/auth/user/signin data session.* → UNKNOWN_ACCESS_PATH",
@@ -475,7 +475,7 @@
     "premiseOracle": "convention",
     "premiseProbed": 115,
     "premiseGaps": 0,
-    "premiseBasis": "measured",
+    "premiseBasis": "unmeasured",
     "findings": 6,
     "advisories": 9,
     "findingsByRule": {
@@ -485,15 +485,15 @@
       "UNGUARDED_MUTATION": 3,
       "UNVALIDATED_CONSTRAINED_WRITE": 1
     },
-    "dbWrites": 126,
-    "dbReads": 416,
+    "dbWrites": 133,
+    "dbReads": 420,
     "guards": 193,
     "guardsVerified": 189,
-    "coverage": 95.4,
+    "coverage": 85.4,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 25,
+        "high": 92,
         "medium": 1,
         "low": 4
       },
@@ -501,23 +501,27 @@
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 694,
+      "occurrences": 704,
       "filter": {
-        "linked": 41,
-        "empty": 504,
-        "unmeasured": 149
+        "linked": 47,
+        "empty": 502,
+        "unmeasured": 155
       },
       "data": {
-        "linked": 0,
-        "empty": 42,
-        "unmeasured": 652
+        "linked": 3,
+        "empty": 39,
+        "unmeasured": 662
       },
       "linked": [
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol data params.dataSource",
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol data params.symbol",
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol filter session.id",
         "entrypoint:GET /account filter session.id",
         "entrypoint:GET /account/:id filter session.id",
         "entrypoint:GET /account/:id/balances filter session.id",
         "entrypoint:GET /activities filter session.id",
         "entrypoint:GET /activities/:id filter session.id",
+        "entrypoint:GET /admin/user/:id filter params.id",
         "entrypoint:GET /ai/prompt/:mode filter session.id",
         "entrypoint:GET /benchmarks/:dataSource/:symbol/:startDateString filter session.id",
         "entrypoint:GET /import/dividends/:dataSource/:symbol filter session.id",
@@ -531,7 +535,13 @@
         "entrypoint:GET /public/:accessId/portfolio filter session.id",
         "entrypoint:GET /user filter session.id",
         "entrypoint:GET /watchlist filter session.id",
-        "entrypoint:PUT /portfolio/holding/:dataSource/:symbol/tags filter session.id"
+        "entrypoint:PATCH /admin/profile-data/:dataSource/:symbol filter params.dataSource",
+        "entrypoint:PATCH /admin/profile-data/:dataSource/:symbol filter params.symbol",
+        "entrypoint:POST /platform data body.*",
+        "entrypoint:POST /subscription/redeem-coupon data session.id",
+        "entrypoint:POST /watchlist filter session.id",
+        "entrypoint:PUT /portfolio/holding/:dataSource/:symbol/tags filter session.id",
+        "entrypoint:PUT /user/setting filter session.id"
       ]
     },
     "providerLinkage": {
@@ -833,16 +843,20 @@
       }
     },
     "dataFlowPaths": {
-      "facts": 41,
-      "resolved": 0,
-      "unknown": 41,
-      "unmeasuredRoles": 801,
+      "facts": 52,
+      "resolved": 1,
+      "unknown": 51,
+      "unmeasuredRoles": 817,
       "paths": [
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol data params.dataSource → UNKNOWN_ACCESS_PATH",
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol data params.symbol → UNKNOWN_ACCESS_PATH",
+        "entrypoint:DELETE /watchlist/:dataSource/:symbol filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /account filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /account/:id filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /account/:id/balances filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /activities filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /activities/:id filter session.id → UNKNOWN_ACCESS_PATH",
+        "entrypoint:GET /admin/user/:id filter req.params.id → req.params.id → id → AdminService.getUser(#0) → id → filter.userId",
         "entrypoint:GET /ai/prompt/:mode filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /benchmarks/:dataSource/:symbol/:startDateString filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /import/dividends/:dataSource/:symbol filter session.id → UNKNOWN_ACCESS_PATH",
@@ -856,7 +870,13 @@
         "entrypoint:GET /public/:accessId/portfolio filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /user filter session.id → UNKNOWN_ACCESS_PATH",
         "entrypoint:GET /watchlist filter session.id → UNKNOWN_ACCESS_PATH",
-        "entrypoint:PUT /portfolio/holding/:dataSource/:symbol/tags filter session.id → UNKNOWN_ACCESS_PATH"
+        "entrypoint:PATCH /admin/profile-data/:dataSource/:symbol filter params.dataSource → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PATCH /admin/profile-data/:dataSource/:symbol filter params.symbol → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /platform data body.* → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /subscription/redeem-coupon data session.id → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /watchlist filter session.id → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PUT /portfolio/holding/:dataSource/:symbol/tags filter session.id → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PUT /user/setting filter session.id → UNKNOWN_ACCESS_PATH"
       ]
     },
     "_pinned": {
@@ -872,10 +892,11 @@
     "premiseGaps": 0,
     "premiseBasis": "unmeasured",
     "findings": 2,
-    "advisories": 3,
+    "advisories": 4,
     "findingsByRule": {
       "CLIENT_SELECTED_IDENTITY": 2,
       "OBJECT_SCOPE_UNPROVEN": 2,
+      "OWNER_SCOPE_ASYMMETRY": 1,
       "UNGUARDED_MUTATION": 1
     },
     "dbWrites": 5,

@@ -356,6 +356,42 @@ function seedTaint(fn, args, callerReq, hop = null) {
       fn.params.length;
   fn.params.forEach((p, i) => {
     const id = p.type === 'TSParameterProperty' ? p.parameter : p;
+    // A DESTRUCTURED parameter fed by an object LITERAL at the call site:
+    //   svc.remove({ id, userId: this.request.user.id })  →  remove({ id, userId }) {…}
+    // The binding is as unambiguous as a positional one — key `userId` of the
+    // literal lands in the local the pattern binds to key `userId` — and it is the
+    // dominant service signature in Ghostfolio. "Identifier params only" left every
+    // such call unseeded; measured on the labelled grey zone (2026-11-15), seeding
+    // it clears 2 of the 9 routes that were safe by a session identity handed to a
+    // service (the other 7 lose it elsewhere — see `provedProviderBindings`).
+    // Only the ORIGIN crosses (never a marker, never a step): the same restraint
+    // `nestSurfaceSeed` shows, so this cannot move a taint flag it did not earn.
+    if (id?.type === 'ObjectPattern') {
+      const literal = args[i];
+      if (literal?.type !== 'ObjectExpression') return;
+      // a spread or a computed key in the literal makes "which value has key k"
+      // unknowable for the WHOLE literal (a later spread overrides an earlier key)
+      if (literal.properties.some((ap) => ap.type !== 'ObjectProperty' || ap.computed))
+        return;
+      const valueOf = new Map();
+      for (const ap of literal.properties) {
+        const key = ap.key.type === 'Identifier' ? ap.key.name : ap.key.value;
+        valueOf.set(String(key), ap.value); // a repeated key: the last one wins, as in JS
+      }
+      for (const pp of id.properties) {
+        if (pp.type !== 'ObjectProperty' || pp.computed) continue; // a rest element binds no single key
+        const key = pp.key.type === 'Identifier' ? pp.key.name : pp.key.value;
+        // `{ userId }`, `{ userId: uid }`, `{ userId = fallback }` — an identifier
+        // local only; a nested pattern is left to a later slice
+        const local = pp.value?.type === 'AssignmentPattern' ? pp.value.left : pp.value;
+        if (local?.type !== 'Identifier' || !valueOf.has(String(key))) continue;
+        const origin = requestOriginOf(valueOf.get(String(key)), callerReq?.origins);
+        if (!origin || paramRebound(fn, local.name)) continue;
+        ensure();
+        seedOrigins.set(local.name, origin);
+      }
+      return;
+    }
     if (id?.type !== 'Identifier') return;
     const arg = args[i];
     if (!arg) return;

@@ -162,8 +162,38 @@ function verifyAgainstConvention(graph, { framework, entryFile, cwd, unknownHand
       .map((u) => `${u.file}::${String(u.target).toUpperCase()}`),
   );
   const candidate = oracle.routes.filter(
-    (r) => !declared.has(`${r.file}::${r.method.toUpperCase()}`),
+    (r) =>
+      !declared.has(`${r.file}::${r.method.toUpperCase()}`) &&
+      !(unknownHandlers ?? []).some(
+        (u) =>
+          u.file === r.file &&
+          u.reason?.startsWith(
+            `ambiguous registrations for ${r.method.toUpperCase()} ${r.path} —`,
+          ),
+      ),
   );
+
+  // What the oracle itself could not read. It enumerated SOME of the surface and says
+  // so: an oracle that skipped part of its own domain has not measured the premise, it
+  // has measured the rest of it. The gaps it did find still stand (they can only
+  // withhold), but the word 'measured' is not earned — see `premiseFor` / `basisFrom`.
+  const unread = oracle.unread ?? [];
+  const unreadHandlers = unread.reduce((n, u) => n + (u.handlers ?? 0), 0);
+  // Two reports of the same blindness, merged (#79 counts unread controllers with their
+  // handlers; #71 lists every construct the oracle declined, on every framework). Either
+  // one makes the premise partial. The oracle still RAN: `available` stays true so the
+  // gaps it did find keep withholding — only the word 'measured' is withdrawn.
+  const declined = oracle.declined ?? [];
+  const partial =
+    unread.length || oracle.complete === false
+      ? {
+          partial: true,
+          unread: unreadHandlers,
+          reason: unread.length
+            ? `the convention oracle could not read the prefix of ${unread.length} controller(s) — ${unreadHandlers} handler(s) were not cross-checked`
+            : `the convention oracle declined part of the domain (${declined.length} construct(s))`,
+        }
+      : {};
 
   // An empty enumeration means the conventions found nothing — an app that routes some
   // other way, or a directory layout this oracle does not recognise. Exactly as with an
@@ -174,11 +204,23 @@ function verifyAgainstConvention(graph, { framework, entryFile, cwd, unknownHand
       available: false,
       gaps: [],
       probed: 0,
-      reason: 'the framework conventions enumerated no routes here',
+      reason: partial.reason
+        ? `the framework conventions enumerated no routes here — ${partial.reason}`
+        : 'the framework conventions enumerated no routes here',
+      complete: oracle.complete ?? null,
+      declined,
     };
 
   const { gaps } = reconcile(entrypointsAsRoutes(graph), candidate);
-  return { available: true, gaps, probed: candidate.length, oracle: 'convention' };
+  return {
+    available: true,
+    gaps,
+    probed: candidate.length,
+    oracle: 'convention',
+    complete: oracle.complete ?? null,
+    declined,
+    ...partial,
+  };
 }
 
 /**
@@ -219,7 +261,10 @@ export async function premiseFor(graph, report, { cwd, probe = false } = {}) {
   });
   return {
     ...verified,
-    basis: verified.available ? 'measured' : basisOf(report.framework),
+    // `partial` — the oracle ran, and declined part of its own domain. Its gaps are
+    // real; its silence about the part it skipped is not agreement.
+    basis:
+      verified.available && !verified.partial ? 'measured' : basisOf(report.framework),
   };
 }
 
@@ -249,7 +294,10 @@ export function basisOf(framework) {
 // must fail toward the weaker word, never toward silence. That is the whole of E-106 in one
 // default value.
 export function basisFrom(premise) {
-  if (premise?.available) return 'measured';
+  // A PARTIAL oracle is not a measurement of the whole premise: it enumerated some of
+  // the surface and declared the rest unread. Measured on Cal.com — one route
+  // enumerated out of 175 handlers, zero gaps, and this function answered 'measured'.
+  if (premise?.available && !premise.partial) return 'measured';
   return premise?.basis ?? 'unmeasured';
 }
 

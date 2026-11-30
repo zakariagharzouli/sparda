@@ -41,17 +41,51 @@ export function extractMedusa(cwd, entryDir) {
   const scannedFiles = [];
   const apiRoot = path.resolve(cwd, entryDir || 'src/api');
 
-  for (const file of walk(apiRoot)) {
+  for (const file of walk(apiRoot, (dir) => {
+    const file = relOf(cwd, dir);
+    unknownHandlers.push({
+      kind: 'UnknownHandler',
+      via: 'unreadable-source-directory',
+      file,
+      target: null,
+    });
+    skipped.push({ reason: 'source directory cannot be read', file, risk: 'high' });
+  })) {
     if (!isRouteFile(file)) continue;
     const mod = parseModule(file);
     const rel = relOf(cwd, file);
     if (mod.error) {
-      skipped.push({ reason: `${mod.error} in ${rel}`, file: rel });
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unreadable-route-source',
+        target: null,
+        file: rel,
+      });
+      skipped.push({ reason: `${mod.error} in ${rel}`, file: rel, risk: 'high' });
       continue;
     }
 
     const routePath = pathOf(apiRoot, file);
     const exportsByName = topLevelExports(mod.ast);
+    if (
+      exportsByName['*'] ||
+      /\[\[?\.\.\./.test(rel) ||
+      (exportsByName.AUTHENTICATE &&
+        exportsByName.AUTHENTICATE.init?.type !== 'BooleanLiteral')
+    ) {
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unreadable-route-configuration',
+        target: null,
+        file: rel,
+      });
+      skipped.push({
+        reason: 'route arity or authentication configuration cannot be resolved',
+        file: rel,
+        risk: 'high',
+      });
+      continue;
+    }
     // convention 2: authenticated unless `export const AUTHENTICATE = false`
     const authenticated = !(
       exportsByName.AUTHENTICATE?.init &&
@@ -212,6 +246,17 @@ function pathParamsOf(fullPath) {
 function topLevelExports(ast) {
   const out = {};
   for (const node of ast.program.body) {
+    if (node.exportKind === 'type') continue;
+    if (node.type === 'ExportAllDeclaration') out['*'] = { init: null };
+    if (node.type === 'ExportNamedDeclaration') {
+      for (const spec of node.specifiers ?? []) {
+        if (spec.exportKind === 'type') continue;
+        const name = spec.exported?.name ?? spec.exported?.value;
+        // A present alias/re-export is not an absent configuration. Resolving
+        // its binding/body is outside this lowering's bounded grammar.
+        if (name) out[name] = { init: null, fn: null, line: node.loc?.start.line ?? 0 };
+      }
+    }
     if (node.type !== 'ExportNamedDeclaration' || !node.declaration) continue;
     const decl = node.declaration;
     if (decl.type === 'VariableDeclaration') {
@@ -271,17 +316,18 @@ function relOf(cwd, abs) {
   return path.relative(cwd, abs).split(path.sep).join('/');
 }
 
-function* walk(dir) {
+function* walk(dir, unread = () => {}) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
+    unread(dir);
     return;
   }
   for (const e of entries.sort((a, b) => cmp(a.name, b.name))) {
     if (EXCLUDE.has(e.name)) continue;
     const abs = path.join(dir, e.name);
-    if (e.isDirectory()) yield* walk(abs);
+    if (e.isDirectory()) yield* walk(abs, unread);
     else if (/\.(m?ts|m?js|cts|cjs)$/.test(e.name) && !/\.d\.ts$/.test(e.name)) yield abs;
   }
 }

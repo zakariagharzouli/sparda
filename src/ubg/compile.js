@@ -28,6 +28,7 @@ import { CONTRACTS } from './kernel/contracts.js';
 import { checkAuthorizationPolicy } from './authorization-policy.js';
 import { attachIdentityRiskEvidence } from './identity-risk.js';
 import { checkSourceAuthorization } from './source-authorization.js';
+import { admitRegistrations } from './conservation.js';
 
 export function compileUBG(
   cwd,
@@ -88,7 +89,7 @@ export function compileUBG(
       { code: 'USER' },
     );
   }
-  const extracted = extractors[stack.framework]();
+  const extracted = admitRegistrations(extractors[stack.framework]());
 
   const sql = parseSqlSchemas(cwd);
   const prisma = parsePrismaSchemas(cwd);

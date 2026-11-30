@@ -22,7 +22,7 @@ scenarios, not unit tests. `npm test` does not run them.
 ## Prerequisites
 
 - A host demo app on disk. By default the harness points at
-  `C:/Users/zakwi/Desktop/sparda-demo-app` (a hardened Express ESM app).
+  `~/Desktop/sparda-demo-app` (a hardened Express ESM app).
 - `phase2.mjs`'s CJS section additionally expects a CommonJS demo app
   (`sparda-demo-cjs`). Recreate it if you deleted it.
 - The SPARDA CLI. By default resolved **relative to this file**
@@ -34,7 +34,7 @@ scenarios, not unit tests. `npm test` does not run them.
 
 ```
 SPARDA CLI : $SPARDA_E2E_CLI  ||  <repo>/src/index.js   (relative to this file)
-demo app   : $SPARDA_E2E_APP  ||  C:/Users/zakwi/Desktop/sparda-demo-app
+demo app   : $SPARDA_E2E_APP  ||  ~/Desktop/sparda-demo-app
 ```
 
 Override via env when your layout differs:

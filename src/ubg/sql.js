@@ -36,13 +36,18 @@ const TYPE_MAP = [
 export function parseSqlSchemas(cwd) {
   const tables = [];
   const skipped = [];
-  const files = findSqlFiles(cwd);
+  const files = findSqlFiles(cwd, skipped);
 
   for (const abs of files) {
     let src;
     try {
       src = fs.readFileSync(abs, 'utf8');
     } catch {
+      skipped.push({
+        reason: 'unreadable SQL schema',
+        file: path.relative(cwd, abs).split(path.sep).join('/'),
+        risk: 'high',
+      });
       continue;
     }
     const rel = path.relative(cwd, abs).split(path.sep).join('/');
@@ -61,21 +66,34 @@ export function parseSqlSchemas(cwd) {
   return { tables: [...byName.values()], skipped };
 }
 
-function findSqlFiles(cwd) {
+function findSqlFiles(cwd, skipped) {
+  const declare = (dir, reason) =>
+    skipped.push({
+      reason,
+      file: path.relative(cwd, dir).split(path.sep).join('/') || '.',
+      risk: 'high',
+    });
   const found = [];
   walk(cwd, 0);
   return found.sort();
 
   function walk(dir, depth) {
-    if (depth > 6 || found.length >= MAX_SQL_FILES) return;
+    if (depth > 6 || found.length >= MAX_SQL_FILES) {
+      declare(dir, 'SQL discovery budget exhausted; remaining schema is unknown');
+      return;
+    }
     let items;
     try {
       items = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
+      declare(dir, 'SQL discovery directory cannot be read');
       return;
     }
     for (const item of items.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (found.length >= MAX_SQL_FILES) return;
+      if (found.length >= MAX_SQL_FILES) {
+        declare(dir, 'SQL file budget exhausted; remaining schema is unknown');
+        return;
+      }
       const abs = path.join(dir, item.name);
       if (item.isDirectory()) {
         if (!EXCLUDE.has(item.name) && !item.name.startsWith('.')) walk(abs, depth + 1);
@@ -103,6 +121,7 @@ function extractCreateTables(src, sourceFile, skipped) {
       skipped.push({
         reason: `unbalanced parens in CREATE TABLE ${name}`,
         file: sourceFile,
+        risk: 'high',
       });
       continue;
     }

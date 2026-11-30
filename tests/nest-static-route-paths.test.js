@@ -107,11 +107,10 @@ describe('every rejection stays unknown — and DECLARED', () => {
     expect(routes).not.toContain('entrypoint:POST /partial/known');
   });
 
-  it('a rejected route still EXISTS, at the controller prefix', () => {
-    // the behaviour is real; only its URL is unknown. Losing the route would be
-    // the registration invariant's failure, which is worse than a wrong path.
-    expect(routes).toContain('entrypoint:GET /');
-    expect(routes).toContain('entrypoint:POST /');
+  it('a rejected route is declared without inventing a root URL', () => {
+    expect(routes).not.toContain('entrypoint:GET /');
+    expect(routes).not.toContain('entrypoint:POST /');
+    expect(report.unknownHandlers.length).toBeGreaterThanOrEqual(negatives.length);
   });
 
   it('a cycle terminates instead of exhausting the stack', () => {

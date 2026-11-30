@@ -13,7 +13,7 @@ export function parseFastAPIProject(cwd, entryFile, pythonCmd = 'python') {
   });
 
   if (res.status !== 0) {
-    const errorMsg = (res.stderr || res.stdout || '').trim();
+    const errorMsg = [res.stdout, res.stderr].filter(Boolean).join('\n').trim();
     throw new Error(`FastAPI extraction process failed: ${errorMsg}`);
   }
 
@@ -22,6 +22,10 @@ export function parseFastAPIProject(cwd, entryFile, pythonCmd = 'python') {
     if (payload.error) {
       throw new Error(payload.error);
     }
+    if (
+      !['routes', 'skipped', 'entryAppVars'].every((key) => Array.isArray(payload[key]))
+    )
+      throw new Error('Python extractor returned an incomplete inventory');
     return {
       routes: payload.routes || [],
       skipped: payload.skipped || [],
