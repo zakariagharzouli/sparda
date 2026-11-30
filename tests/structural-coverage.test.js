@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as translator from '../src/ubg/translate.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { structuralCoverage } from '../src/ubg/semantic-facts.js';
@@ -11,6 +12,27 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(here, 'fixtures', 'ubg-fabric-coverage');
 
 describe('Fabric F2 structural coverage', () => {
+  it('declares a registration lost after admission, independently of extractor declarations', () => {
+    const translate = translator.translate;
+    const spy = vi.spyOn(translator, 'translate').mockImplementation((input) => {
+      const graph = translate(input);
+      graph.nodes.clear();
+      graph.edges.length = 0;
+      return graph;
+    });
+    try {
+      const { report } = compileUBG(fixture, { write: false });
+      expect(
+        report.skipped.some(
+          (s) =>
+            s.reason.includes('POST /safe was parsed but did not survive') &&
+            s.risk === 'high',
+        ),
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
   it('computes parsed − claimed − justified-irrelevant as explicit unmeasured facts', () => {
     const ledger = structuralCoverage({
       parsedFacts: [

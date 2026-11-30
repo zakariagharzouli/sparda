@@ -341,7 +341,11 @@ export function routesBlockedByUnknownDependency(canonical, report) {
 // to PROVEN — Direction 3 is a claim about the subject, not the proof.
 async function announcedState(cwd, canonical, report) {
   const premise = await premiseFor(canonical, report, { cwd });
-  return premise.available ? 'PROVEN (ENFORCED)' : 'PARTIAL (ENFORCED)';
+  // a partial premise (the oracle declined part of its own domain) is not a verified
+  // route set either — same rule as basisFrom
+  return premise.available && !premise.partial
+    ? 'PROVEN (ENFORCED)'
+    : 'PARTIAL (ENFORCED)';
 }
 
 export function readEnforceManifest(cwd) {

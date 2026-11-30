@@ -2864,9 +2864,45 @@ A dependency returning False or None does not deny a FastAPI request. The Python
 admission projector therefore treats return and fall-through as completion, and
 only admitted HTTP 401/403 raises as refusal. Dedicated tests and mutants distinguish
 this from Express next() behavior. Reusing a local function named Security as a
-framework registration would credit a false guard; source import/shadow checks
+framework registration would credit a false guard; source import and local-redeclaration checks
 now gate the new Security support and declare unknown bindings.
 
 The first graph-order mutation survived because corrupting one edge also changed
 sort order and triggered another guard. Shift all ordinals equally to isolate the
 contiguity check; the guardian then kills exactly that missing admission.
+
+## E-132 — unread registration values became plausible defaults (existing Rule 9)
+
+This violated the existing MODELLED-or-DECLARED rule; no new rule was missing.
+Nest replaced an unread controller prefix with the root and merged unrelated
+registration chains. The independent convention oracle omitted the same source
+constructs but premiseFor called its partial domain measured. Before repairs,
+six pinned repositories held 42 entries with guards from multiple controllers;
+the more general registration law found 56 incompatible entries. Both counts
+are zero after repair. Three Cal.com rule/source alerts were masked by a merged
+inputValidated bit; toggling only that bit establishes masking, not exploitability
+or a global false PROVEN. All six partial premises are now unmeasured.
+
+The source sweep also found unread config, export, protocol, dependency and I/O
+paths across lowerings. const arrays could mutate, and nested classes could borrow
+a shadowed program binding. Corrected cases declare uncertainty and carry high
+risk; bounded literal alternatives remain modeled. Actual caller guardians and
+58 additional mutants exercise the repairs. The first 584 campaign exposed four
+weak guardians; strengthened them without deleting targets, then killed all 584.
+The final 603 campaign is recorded with its completed result.
+The 1,622-site inventory is not an exhaustive semantic closure certificate.
+The detailed measurements are kept with the maintainers.
+
+## E-133 — falsification can cross-wire routes at a shared guard (OPEN)
+
+The existing falsifyGraph contracts every guard by taking the Cartesian product
+of all predecessors and successors, then copies the predecessor route tag.
+In pinned NodeGoat, one shared guard creates edges to other routes' handlers and
+12 incompatible synthetic registration chains. The original graph passes the
+same law. Raw O1 flips are 4/4, but that cannot certify a faithful negative control.
+The measurement admission therefore records null for NodeGoat and the eight-app
+aggregate. Seven other graphs pass this law and show 936/936 graph-level flips.
+None of this measures extractor completeness or mutates the application source.
+The runtime falsifier remains unchanged in this repair PR. A future correction
+must preserve route-scoped reachability at shared guards and guard its own score.
+The exact edges are kept with the maintainers.

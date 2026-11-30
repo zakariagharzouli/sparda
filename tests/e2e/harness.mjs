@@ -7,6 +7,7 @@
 // is captured into `bridgeStderr` for the stdout-discipline check.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 export const SPARDA = process.env.SPARDA_E2E_CLI
   ?? fileURLToPath(new URL('../../src/index.js', import.meta.url));
 export const APP = process.env.SPARDA_E2E_APP
-  ?? 'C:/Users/zakwi/Desktop/sparda-demo-app';
+  ?? path.join(os.homedir(), 'Desktop', 'sparda-demo-app');
 
 const log = (...a) => console.error('[harness]', ...a);
 

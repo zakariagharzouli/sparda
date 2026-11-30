@@ -45,6 +45,16 @@ def lit(node):
     return None
 
 
+def prefix_value(keywords, name):
+    """Absent is root; present unreadable is None, including **options."""
+    if any(k.arg is None for k in keywords):
+        return None
+    values = [lit(k.value) for k in keywords if k.arg == name]
+    if not values:
+        return ""
+    return values[0] if len(values) == 1 and isinstance(values[0], str) else None
+
+
 def root_name(node):
     cur = node
     while isinstance(cur, ast.Attribute):
@@ -622,6 +632,14 @@ class UbgExtractor:
         self.mod_cache = {}  # abs_file -> parsed module facts (or {'error': …})
         self.bundle_cache = {}  # (file, qualname) -> fully-resolved scan bundle
 
+    def declare_registration(self, file, line, target, reason):
+        self.unknown_handlers.append({"kind": "UnknownHandler", "via": "unreadable-registration-prefix", "file": file, "line": line, "target": target})
+        self.skipped.append({"reason": reason, "file": file, "line": line, "risk": "high"})
+
+    def declare_dependency(self, file, line, target=None):
+        self.unknown_handlers.append({"kind": "UnknownHandler", "via": "unresolved-dependency", "file": file, "line": line, "target": target})
+        self.skipped.append({"reason": "dependency registration cannot be resolved", "file": file, "line": line, "risk": "high"})
+
     def rel(self, abs_path):
         return os.path.relpath(abs_path, self.root).replace(os.path.sep, "/")
 
@@ -1017,7 +1035,7 @@ class UbgExtractor:
                     app_vars.add(var)
                     for kw in call.keywords:
                         if kw.arg == "dependencies":
-                            for t in self.dep_targets_of(kw.value):
+                            for t in self.dep_targets_of(kw.value, rel_file):
                                 self.global_middlewares.append(
                                     {"target": t, "file": abs_file})
                 elif cname == "Flask":
@@ -1026,23 +1044,18 @@ class UbgExtractor:
                     app_vars.add(var)
                 elif cname == "APIRouter":
                     router_vars.add(var)
-                    router_prefixes[var] = ""
+                    router_prefixes[var] = prefix_value(call.keywords, "prefix")
                     router_deps[var] = []
                     for kw in call.keywords:
-                        if kw.arg == "prefix" and isinstance(lit(kw.value), str):
-                            router_prefixes[var] = lit(kw.value)
                         if kw.arg == "dependencies":
-                            router_deps[var] = self.dep_targets_of(kw.value)
+                            router_deps[var] = self.dep_targets_of(kw.value, rel_file)
                 elif cname == "Blueprint":
                     # Flask Blueprint: `bp = Blueprint('x', __name__, url_prefix='/y')`.
                     # A blueprint is FastAPI's APIRouter by another name — the same
                     # prefix + register-later model, so it reuses the router machinery.
                     router_vars.add(var)
-                    router_prefixes[var] = ""
+                    router_prefixes[var] = prefix_value(call.keywords, "url_prefix")
                     router_deps[var] = []
-                    for kw in call.keywords:
-                        if kw.arg == "url_prefix" and isinstance(lit(kw.value), str):
-                            router_prefixes[var] = lit(kw.value)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 functions[node.name] = node
 
@@ -1121,6 +1134,9 @@ class UbgExtractor:
                 continue
             local_prefix = router_prefixes.get(obj_name, "") \
                 if obj_name in router_vars else ""
+            if local_prefix is None:
+                self.declare_registration(rel_file, node.lineno, node.name, "unreadable router prefix")
+                continue
             full_path = (prefix + local_prefix + raw_path).replace("//", "/")
             if not full_path.startswith("/"):
                 full_path = "/" + full_path
@@ -1157,11 +1173,17 @@ class UbgExtractor:
             dep_names = list(router_deps.get(obj_name, []))
             for kw in dec.keywords:
                 if kw.arg == "dependencies":
-                    dep_names.extend(self.dep_targets_of(kw.value))
+                    dep_names.extend(self.dep_targets_of(kw.value, rel_file))
             for arg, default in self.args_with_defaults(node):
                 target = depends_target(default) if default is not None else None
                 if target:
                     dep_names.append(target)
+                elif isinstance(default, ast.Call):
+                    callee = default.func
+                    name = callee.id if isinstance(callee, ast.Name) else (
+                        callee.attr if isinstance(callee, ast.Attribute) else None)
+                    if name == "Depends" or getattr(default, "_sparda_security", False):
+                        self.declare_dependency(rel_file, node.lineno, name)
             for dep_name in dep_names:
                 step = self.resolve_dep(dep_name, functions, import_map,
                                         rel_file, abs_file)
@@ -1169,6 +1191,7 @@ class UbgExtractor:
                     step["role"] = "middleware"
                     chain.append(step)
                 else:
+                    self.declare_dependency(rel_file, node.lineno, dep_name)
                     self.skipped.append({
                         "reason": "dependency '%s' not resolved on %s %s"
                                   % (dep_name,
@@ -1260,6 +1283,9 @@ class UbgExtractor:
         owner_name = owner.id if isinstance(owner, ast.Name) else None
         local_prefix = (router_prefixes.get(owner_name, "")
                         if owner_name in router_vars else "")
+        if local_prefix is None:
+            self.declare_registration(rel_file, call.lineno, owner_name, "unreadable router prefix")
+            return
         cbv_name, raw_path, restrict = None, None, None
         if attr == "add_url_rule":
             raw_path = lit(call.args[0]) if call.args else None
@@ -1379,10 +1405,10 @@ class UbgExtractor:
             router_name = arg0.value.id
         if not router_name:
             return
-        mount_prefix = ""
-        for kw in call.keywords:
-            if kw.arg == prefix_kw and isinstance(lit(kw.value), str):
-                mount_prefix = lit(kw.value)
+        mount_prefix = prefix_value(call.keywords, prefix_kw)
+        if mount_prefix is None:
+            self.declare_registration(self.rel(abs_file), call.lineno, router_name, "unreadable mount prefix")
+            return
         resolved = import_map.get(router_name)
         cum = (prefix + mount_prefix).replace("//", "/")
         if resolved:
@@ -1395,13 +1421,17 @@ class UbgExtractor:
                 "file": self.rel(abs_file), "line": call.lineno,
             })
 
-    def dep_targets_of(self, list_node):
+    def dep_targets_of(self, list_node, file):
         targets = []
         if isinstance(list_node, (ast.List, ast.Tuple)):
             for el in list_node.elts:
                 t = depends_target(el)
                 if t:
                     targets.append(t)
+                else:
+                    self.declare_dependency(file, getattr(el, "lineno", None))
+        else:
+            self.declare_dependency(file, getattr(list_node, "lineno", None))
         return targets
 
     def resolve_dep(self, name, functions, import_map, rel_file, abs_file):

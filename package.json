@@ -1,6 +1,6 @@
 {
   "name": "sparda-mcp",
-  "version": "0.73.1",
+  "version": "0.74.0",
   "mcpName": "io.github.zyx77550/sparda-mcp",
   "description": "AI writes. SPARDA proves. A deterministic, offline gate that catches when an AI edit removes a guard, exposes a route, or breaks an invariant — no API key, right in the agent edit loop.",
   "type": "module",
@@ -66,21 +66,21 @@
   "author": "Residual Labs (residual-labs.fr)",
   "license": "BUSL-1.1",
   "dependencies": {
-    "@babel/parser": "8.0.4",
-    "@babel/traverse": "8.0.4",
-    "@clack/prompts": "1.7.0",
-    "@modelcontextprotocol/sdk": "1.29.0"
+    "@babel/parser": "8.0.5",
+    "@babel/traverse": "8.0.5",
+    "@clack/prompts": "1.8.0",
+    "@modelcontextprotocol/sdk": "1.30.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@vitest/coverage-v8": "^4.1.10",
-    "eslint": "^10.7.0",
+    "@vitest/coverage-v8": "^5.0.3",
+    "eslint": "^10.12.0",
     "eslint-config-prettier": "^10.1.8",
-    "express": "^5.2.1",
-    "globals": "^17.7.0",
-    "prettier": "^3.8.4",
+    "express": "^5.3.0",
+    "globals": "^17.13.0",
+    "prettier": "^3.9.10",
     "tree-sitter-python": "0.25.0",
-    "vitest": "^4.1.10",
-    "web-tree-sitter": "0.27.0"
+    "vitest": "^5.0.3",
+    "web-tree-sitter": "0.27.1"
   }
 }

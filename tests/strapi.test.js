@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { compileUBG } from '../src/ubg/compile.js';
 import { canonicalizeGraph } from '../src/ubg/schema.js';
 import { checkGraph } from '../src/ubg/apocalypse.js';
+import { extractStrapi } from '../src/ubg/strapi.js';
 import { detectStack } from '../src/detect.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -46,14 +47,27 @@ describe('Strapi declarative route-table extraction', () => {
     expect(l).toContain('GET /articles');
     expect(l).toContain('POST /articles');
     expect(l).toContain('PUT /articles/:id');
-    expect(l).toContain('DELETE /articles/:id');
-    expect(l.length).toBeGreaterThanOrEqual(6);
+    // Both custom and core registrations declare DELETE at this address. Their
+    // unmodelled precedence must not merge guards into one fabricated handler.
+    expect(l).not.toContain('DELETE /articles/:id');
+    expect(
+      compileUBG(FIX, { write: false }).report.unknownHandlers.filter((u) =>
+        u.reason?.includes('DELETE /articles/:id'),
+      ),
+    ).toHaveLength(2);
   });
 
   it('resolves a custom handler cross-file to its entityService / db.query write', () => {
     const tables = writes().map((w) => `${w.meta.op} ${w.meta.table}`);
     expect(tables).toContain('update article'); // publish → strapi.entityService.update
-    expect(tables).toContain('delete article'); // remove  → strapi.db.query(uid).delete
+    const raw = extractStrapi(FIX, 'src/api');
+    expect(
+      raw.routes.some((r) =>
+        r.chain.some((s) =>
+          s.scan?.effects.some((e) => e.op === 'delete' && e.table === 'article'),
+        ),
+      ),
+    ).toBe(true); // body extraction survives; ambiguous registration is declared
   });
 
   it('synthesizes the core-default create write on the uid table', () => {

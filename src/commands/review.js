@@ -20,7 +20,7 @@ import { compileUBG } from '../ubg/compile.js';
 import { canonicalizeGraph, cmp } from '../ubg/schema.js';
 import { checkGraph, diffGraphs, verdictOf } from '../ubg/apocalypse.js';
 import { surveyBlindspots, coveragePct } from '../ubg/blindspots.js';
-import { certifiableOrgan, withPremiseGaps } from '../ubg/premise.js';
+import { certifiableOrgan, withPremiseGaps, basisFrom } from '../ubg/premise.js';
 
 const ICONS = { critical: '✗', high: '✗', medium: '⚠', info: '·' };
 const err = (message, hint) => Object.assign(new Error(message), { code: 'USER', hint });
@@ -86,7 +86,9 @@ export function reviewGraphs(
       coverage: candCov,
       blindHigh: candBlind.byRisk.critical + candBlind.byRisk.high,
       premiseGaps: premise?.available ? premise.gaps.length : 0,
-      premiseBasis: premise?.available ? 'measured' : (premise?.basis ?? 'unmeasured'),
+      // through the ONE function (E-106): this was the last hand-copied ternary, and a
+      // copy is what misses a new state — here, an oracle that ran but only partly
+      premiseBasis: basisFrom(premise),
     }),
     obligations,
     findings,

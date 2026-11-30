@@ -64,7 +64,24 @@ export function extractOpenAPI(cwd, specPath) {
   const globalSecurity = (spec.security ?? []).flatMap((s) => Object.keys(s));
 
   for (const [rawPath, item] of Object.entries(spec.paths).sort()) {
-    if (typeof item !== 'object' || item === null) continue;
+    const declare = (reason) => {
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unreadable-openapi-registration',
+        target: rawPath,
+        file: sourceFile,
+        line: null,
+      });
+      skipped.push({ reason, file: sourceFile, risk: 'high' });
+    };
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      declare(`unreadable path item at ${rawPath}`);
+      continue;
+    }
+    if ('$ref' in item) {
+      declare(`unresolved path-item reference at ${rawPath}`);
+      continue;
+    }
     // An operation key the lowering does not model. The spec DECLARES this endpoint —
     // that is the entire premise of the OpenAPI lowering — so dropping it would discard
     // declared surface, the one thing this reader exists to honour.
@@ -84,7 +101,11 @@ export function extractOpenAPI(cwd, specPath) {
     }
     for (const verb of [...VERBS].sort()) {
       const op = item[verb];
-      if (!op) continue;
+      if (!(verb in item)) continue; // absent operation, not an unread operation
+      if (!op || typeof op !== 'object' || Array.isArray(op)) {
+        declare(`unreadable ${verb} operation at ${rawPath}`);
+        continue;
+      }
       const schemes = opSecurity(op, globalSecurity, securitySchemes);
       const chain = schemes.map((scheme) => ({
         name: scheme,

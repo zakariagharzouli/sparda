@@ -124,7 +124,11 @@ export function parsePrismaSchemas(cwd) {
         clean: fs.readFileSync(abs, 'utf8').replace(/\/\/[^\n]*/g, ''),
       });
     } catch (err) {
-      skipped.push({ reason: `unreadable prisma schema: ${err.message}` });
+      skipped.push({
+        reason: `unreadable prisma schema: ${err.message}`,
+        file: path.relative(cwd, abs).split(path.sep).join('/'),
+        risk: 'high',
+      });
     }
   }
   if (!parts.length) return { tables: [], skipped, sourceFile: null };

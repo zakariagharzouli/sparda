@@ -9,11 +9,49 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.73.1]
+## [0.74.0] - 2026-11-30
+
+### Added
+
+- Advisory rule `OWNER_SCOPE_ASYMMETRY` (O8): a route that selects a row by a
+  client-supplied id with no owner scope, while at least two peer routes scope the
+  same table to the caller. Information only; it never changes a verdict.
+- The session identity is carried from a NestJS controller into the provider it
+  calls, so ownership checks made in a service are attributed to the request.
+
+### Fixed
+
+- NestJS controller prefixes that the build fixes statically are now read: options
+  objects (`{ path }`), arrays, constants, named imports and string enum members.
+  On Immich, every operation of the official OpenAPI contract is now placed.
+- A handler whose controller prefix or method path cannot be read is declared as an
+  unknown handler at high risk and gets no invented URL. Two controllers can no longer
+  merge onto one address and lend each other their guards.
+- Unread registrations are declared across extractors (Express-style frameworks,
+  NestJS, Next.js, FastAPI, Medusa, Strapi, OpenAPI, SQL and Prisma schemas) instead
+  of becoming concrete routes, default guards or silent omissions.
+- The file-convention premise oracle reports what it declined (unreadable prefixes,
+  global prefix or versioning transforms, GraphQL domains). A partly read surface is
+  `unmeasured`, never `measured`; the gaps it does find still withhold.
+  `enforce` no longer prints PROVEN over a partial premise.
+
+### Changed
+
+- Several large applications now report fewer routes, lower coverage and an
+  `unmeasured` premise: what could not be read is no longer counted as seen.
+  No verdict became stronger.
+- Dependencies: `@babel/parser` and `@babel/traverse` 8.0.5, `@clack/prompts` 1.8.0,
+  `@modelcontextprotocol/sdk` 1.30.0, `web-tree-sitter` 0.27.1; Vitest 5 for the
+  test suite; GitHub Actions v7.
 
 ### Documentation
 
 - Add the ten-panel SPARDA technical series to the GitHub guide and the npm package README.
+
+### Limitations
+
+- `@Controller({ version })` is not read: several API versions serving one path are
+  declared rather than analysed (this hides two findings on one Cal.com route).
 
 ## [0.73.0] - 2026-09-10
 

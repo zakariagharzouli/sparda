@@ -15,6 +15,7 @@ import { cmp } from './schema.js';
 import { buildCfIndex, reachFrom } from './reach.js';
 import { identityRiskFindings } from './identity-risk.js';
 import { checkAuthorizationLogic } from './authorization-logic.js';
+import { scopeAsymmetryFindings } from './scope-asymmetry.js';
 
 const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, info: 3 };
 const CONSTRAINING = new Set(['check', 'not_null', 'unique']);
@@ -172,6 +173,9 @@ export function checkGraph(graph, options = {}) {
   // (one source of truth, no drift). The algebra over these vectors lives in
   // ubg/polarity.js; this function just records them.
   const polarity = [];
+  // One summary per route, for the ONE obligation that is not per-route (O8 below):
+  // whether a route deviates from what the other routes do to the same table.
+  const scopeSummaries = [];
 
   for (const ep of g.entrypoints) {
     const reach = reachOf(ep.id, g.cfOut);
@@ -595,8 +599,22 @@ export function checkGraph(graph, options = {}) {
       });
     }
 
+    scopeSummaries.push({
+      ep,
+      guarded: guards.length > 0,
+      adminish,
+      ownerAsserted,
+      effects: reached.filter((n) => n?.kind === 'effect'),
+    });
     polarity.push({ entrypoint: ep.id, vector: vec });
   }
+
+  // O8 — owner-scope ASYMMETRY (ubg/scope-asymmetry.js). ADVISORY, like O7, and built
+  // on O7's own conditions so it can never fire where O7 would not: it does not find
+  // more routes, it says which of O7's candidates break a convention the rest of the
+  // app follows. Cross-route by nature, so it runs once, after the loop.
+  obligations++;
+  findings.push(...scopeAsymmetryFindings(scopeSummaries));
 
   // Lateral inhibition (ADR-060): a rule that fires on a large FRACTION of the routes is a
   // codebase-wide PATTERN, not N independent findings — 97 identical lines bury the rare, sharp

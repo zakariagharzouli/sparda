@@ -239,6 +239,15 @@ describe('actual compilation to source-bound Boolean obligations', () => {
         { entrypoint: 'entrypoint:POST /missing', allowed: 'session.admin' },
       ],
     };
+    // Direct consumer fault injection: the compiler now rejects duplicate addresses
+    // earlier, but this independently callable proof adapter must still refuse them.
+    const duplicated = {
+      ...extracted,
+      routes: [...extracted.routes, extracted.routes[0]],
+    };
+    expect(
+      checkSourceAuthorization(root, graph, duplicated, policy, files).checks[0].reason,
+    ).toBe('ambiguous-or-missing-route');
     expect(checkSourceAuthorization(root, graph, extracted, mixed, files)).toMatchObject({
       status: 'UNKNOWN',
       modelSatisfiable: null,

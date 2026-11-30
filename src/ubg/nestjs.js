@@ -128,11 +128,30 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
   // babel parse here is the difference between ~20s and a few seconds. Services
   // reached through DI are still parsed on demand by resolveMethod.
   const candidates = [];
-  for (const file of walk(root)) {
+  for (const file of walk(root, (dir) => {
+    const file = relOf(cwd, dir);
+    unknownHandlers.push({
+      kind: 'UnknownHandler',
+      via: 'unreadable-source-directory',
+      file,
+      target: null,
+      line: null,
+    });
+    skipped.push({ reason: 'source directory cannot be read', file, risk: 'high' });
+  })) {
     let head;
     try {
       head = fs.readFileSync(file, 'utf8');
     } catch {
+      const rel = relOf(cwd, file);
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unreadable-source',
+        file: rel,
+        line: null,
+        target: null,
+      });
+      skipped.push({ reason: 'source file cannot be read', file: rel, risk: 'high' });
       continue;
     }
     // A `@Module` is not a route source, so the controller pre-filter skips it —
@@ -227,7 +246,14 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
     const mod = parseModule(file);
     const rel = relOf(cwd, file);
     if (mod.error) {
-      skipped.push({ reason: `${mod.error} in ${rel}`, file: rel });
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unreadable-source',
+        file: rel,
+        line: null,
+        target: null,
+      });
+      skipped.push({ reason: `${mod.error} in ${rel}`, file: rel, risk: 'high' });
       continue;
     }
     let sawController = false;
@@ -235,29 +261,51 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
     traverse(mod.ast, {
       ClassDeclaration(p) {
         const cls = p.node;
+        // The path grammar resolves program-scope bindings only. A nested class
+        // may redeclare them; literals remain readable, identifiers must be declined.
+        const pathMod = p.scope.parent?.block.type === 'Program' ? mod : null;
         const resolver = resolverBrandOf(cls);
         // Structural admission (ADR-055): a class is a route source if it is a REST
         // controller by decorator (any brand), a GraphQL @Resolver, OR simply carries a
         // method with an HTTP-verb decorator — the last case catches a framework whose
         // class decorator we don't recognize but whose methods still speak HTTP.
-        const ctrlPrefix = controllerPrefixOf(cls); // string prefix, or null
+        const ctrlPrefixes = controllerPrefixesOf(cls, pathMod); // array, null (unknown), undefined (absent)
         const hasVerbMethod = cls.body.body.some(
-          (m) => m.type === 'ClassMethod' && httpDecorator(m.decorators, mod),
+          (m) => m.type === 'ClassMethod' && httpDecorator(m.decorators, pathMod),
         );
-        if (resolver === undefined && ctrlPrefix === null && !hasVerbMethod) return;
+        if (resolver === undefined && ctrlPrefixes === undefined && !hasVerbMethod)
+          return;
         sawController = true;
         // REST controllers carry a path prefix; GraphQL resolvers do not (operations
         // are named, not pathed) — their entrypoints live under a `graphql/` namespace.
-        const prefix = resolver !== undefined ? '' : (ctrlPrefix ?? '');
+        const prefixes = resolver !== undefined ? [''] : ctrlPrefixes;
         const di = diMapWithMod(cls, mod); // prop -> { type, mod that declared it }
         const classGuards = useGuards(cls.decorators);
 
         for (const m of cls.body.body) {
           if (m.type !== 'ClassMethod' || !m.key || m.key.type !== 'Identifier') continue;
           const http =
-            httpDecorator(m.decorators, mod) ?? graphqlOp(m.decorators, m.key.name);
+            httpDecorator(m.decorators, pathMod) ?? graphqlOp(m.decorators, m.key.name);
           if (!http) continue;
-          const fullPath = joinPath(prefix, http.path);
+          if ((resolver === undefined && prefixes === null) || http.pathDynamic) {
+            const reason = http.pathDynamic
+              ? 'dynamic path'
+              : 'unreadable controller prefix';
+            unknownHandlers.push({
+              kind: 'UnknownHandler',
+              via: `${http.pathDynamic ? 'dynamic-decorator-path' : 'unresolved-controller-prefix'}:${http.method}`,
+              target: `${cls.id?.name ?? 'controller'}.${m.key.name}`,
+              file: rel,
+              line: m.loc?.start.line ?? null,
+            });
+            skipped.push({
+              reason: `${reason} on ${cls.id?.name ?? 'controller'}.${m.key.name} — registration declared; no URL invented`,
+              file: rel,
+              line: m.loc?.start.line ?? null,
+              risk: 'high',
+            });
+            continue;
+          }
           const guards = expandComposites(
             [...classGuards, ...useGuards(m.decorators)],
             mod,
@@ -323,35 +371,10 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
             },
           ];
 
-          // `@All()` is not a verb, it is every verb — one route each, exactly like
-          // Express's `app.all`, so the guard obligation fires once per verb the path
-          // actually exposes instead of not at all.
-          // A decorator path that is not a string literal — `@Get(ROUTES.detail)` —
-          // used to silently become '', mounting the route at the controller prefix.
-          // That is worse than losing it: the route lands at a path the app does not
-          // serve, so any guard/prefix reasoning about it is about the wrong URL. The
-          // route stays (its behaviour is real) and the misplacement is declared.
-          if (http.pathDynamic) {
-            unknownHandlers.push({
-              kind: 'UnknownHandler',
-              via: `dynamic-decorator-path:${http.method}`,
-              target: `${cls.id?.name ?? 'controller'}.${m.key.name}`,
-              file: rel,
-              line: m.loc?.start.line,
-            });
-            skipped.push({
-              reason: `dynamic path on @${http.method.toUpperCase()}() in ${cls.id?.name ?? 'a controller'} — the route is real but its URL cannot be bound, so it is placed at the controller prefix`,
-              file: rel,
-              line: m.loc?.start.line,
-              risk: 'high',
-            });
-          }
           const verbs = http.method === 'all' ? NEST_ALL_EXPANSION : [http.method];
-          // a decorator may register several paths (`@Post(['a','b'])`) — one route each,
-          // exactly as `@All` expands into one route per verb
-          const paths = http.paths
-            ? http.paths.map((pp) => joinPath(prefix, pp))
-            : [fullPath];
+          const paths = (prefixes ?? ['']).flatMap((prefix) =>
+            (http.paths ?? [http.path]).map((part) => joinPath(prefix, part)),
+          );
           for (const verb of verbs)
             for (const routePath of paths) {
               // Middleware this concrete (verb, path) earns from module forRoutes bindings,
@@ -480,35 +503,12 @@ function httpDecorator(decorators, mod = null) {
     // hold its verdict were reported against a route the app does not serve (E-093).
     // Taking only the FIRST element would be worse than the collapse — it loses a live
     // endpoint in silence, which the registration invariant forbids (ADR-079).
-    const elements =
-      pathArg?.type === 'ArrayExpression' ? pathArg.elements.filter(Boolean) : null;
-    // The V1 static grammar (`nest-static-path.js`) reads the forms a literal test
-    // cannot: a template literal, a program-scope `const`, a named import of an
-    // exported one. It is tried FIRST and only replaces the literal read when it
-    // resolves the WHOLE argument — a partial answer would drop a URL the app
-    // serves. `null` means "not forced by the grammar", and everything below then
-    // behaves exactly as it did before, declared boundary included.
-    const statik = mod && pathArg ? staticPathsOf(pathArg, mod) : null;
-    const literals = statik
-      ? statik.map((value) => ({ type: 'StringLiteral', value }))
-      : (elements ?? (pathArg ? [pathArg] : [])).filter(
-          (e) => e.type === 'StringLiteral',
-        );
-    // a path argument that exists but is not a literal is a path we cannot read —
-    // distinct from no argument at all, which legitimately means "the prefix". In an
-    // array, an unreadable ELEMENT is its own lost route, so the doubt survives even
-    // when its siblings read cleanly.
-    const unreadable = statik
-      ? []
-      : (elements ?? (pathArg ? [pathArg] : [])).filter(
-          (e) => e.type !== 'StringLiteral',
-        );
+    const paths = pathArg ? staticPathsOf(pathArg, mod) : [''];
     return {
       method: m[1].toLowerCase(),
-      path: literals[0]?.value ?? '',
-      // every path this decorator registers, in source order — one route each
-      paths: literals.length > 1 ? literals.map((e) => e.value) : undefined,
-      ...(unreadable.length ? { pathDynamic: true } : {}),
+      path: paths?.[0] ?? null,
+      paths: paths?.length ? paths : undefined,
+      ...(!paths?.length ? { pathDynamic: true } : {}),
       optOut,
     };
   }
@@ -520,15 +520,44 @@ function httpDecorator(decorators, mod = null) {
 //      @JsonController, …) → its string-literal arg is the prefix ('' for a bare call);
 //   2. else a class decorator carrying a path-shaped ('/…') string literal
 //      (@Endpoint('/api')) — the leading slash keeps @ApiTags('users') & friends out.
-// null = no REST-controller decorator (the caller still admits the class if a method
-// carries a verb decorator, with an empty prefix).
-function controllerPrefixOf(cls) {
+//
+// The controller argument is read by the SAME closed grammar as a method path
+// (`nest-static-path.js`), plus the one shape only a controller has:
+//   - no argument                → '' (a bare call serves at the root)
+//   - an options object          → its `path` property; no `path` key → ''
+//                                  (`{ host }` / `{ version }` move no path here)
+//   - anything else              → literal, array, template, const, named import,
+//                                  enum member
+// It used to be "a string literal, else ''". Measured on engine 576aacd: 56 of 303
+// controllers (317 of 1 493 decorated methods, 4 of 6 repositories) took the "else".
+// A prefix the grammar cannot force returns null: the caller declares every handler
+// below it as an unknown handler and invents no URL (#71 — two controllers' `GET :id`
+// can no longer merge onto one `/:id` and borrow each other's guards).
+//
+// NOT read: `version`. Under URI versioning Nest prepends `/v<version>`, but whether
+// URI versioning is on is decided in `main.ts` (`app.enableVersioning`), not here —
+// the same class of global fact as `setGlobalPrefix`, which this lowering has never
+// claimed.
+// undefined = absent decorator; null = present but unreadable; [] is never admitted.
+function controllerPrefixesOf(cls, mod) {
   for (const d of cls.decorators ?? []) {
     const call = d.expression;
     const name = call.type === 'CallExpression' ? idName(call.callee) : idName(call);
     if (name && /controller$/i.test(name)) {
-      const a0 = call.type === 'CallExpression' ? call.arguments[0] : null;
-      return a0?.type === 'StringLiteral' ? a0.value : '';
+      let arg = call.type === 'CallExpression' ? call.arguments[0] : undefined;
+      if (arg === undefined) return ['']; // an omitted path is the framework root
+      if (arg.type === 'ObjectExpression') {
+        if (arg.properties.some((p) => p.type !== 'ObjectProperty' || p.computed))
+          return null;
+        const paths = arg.properties.filter(
+          (p) => (p.key.name ?? p.key.value) === 'path',
+        );
+        if (paths.length > 1) return null;
+        if (!paths.length) return ['']; // Nest options without path use the root
+        arg = paths[0].value;
+      }
+      const paths = staticPathsOf(arg, mod);
+      return paths?.length ? paths : null;
     }
   }
   for (const d of cls.decorators ?? []) {
@@ -538,9 +567,9 @@ function controllerPrefixOf(cls) {
       call.arguments[0]?.type === 'StringLiteral' &&
       call.arguments[0].value.startsWith('/')
     )
-      return call.arguments[0].value;
+      return [call.arguments[0].value];
   }
-  return null;
+  return undefined;
 }
 
 // The class's GraphQL-resolver brand, read by SUFFIX for the same reason
@@ -571,7 +600,12 @@ function graphqlOp(decorators, methodName) {
     const name = call.type === 'CallExpression' ? idName(call.callee) : idName(call);
     if (name !== 'Query' && name !== 'Mutation' && name !== 'Subscription') continue;
     const method = name === 'Mutation' ? 'post' : 'get';
-    return { method, path: `graphql/${gqlName(call, methodName)}` };
+    const field = gqlName(call, methodName);
+    return {
+      method,
+      path: field === null ? null : `graphql/${field}`,
+      ...(field === null ? { pathDynamic: true } : {}),
+    };
   }
   return null;
 }
@@ -582,16 +616,14 @@ function gqlName(call, methodName) {
   for (const arg of call.arguments) {
     if (arg.type === 'StringLiteral') return arg.value;
     if (arg.type === 'ObjectExpression') {
-      for (const prop of arg.properties) {
-        if (
-          prop.type === 'ObjectProperty' &&
-          prop.key.type === 'Identifier' &&
-          prop.key.name === 'name' &&
-          prop.value.type === 'StringLiteral'
-        )
-          return prop.value.value;
-      }
-    }
+      if (arg.properties.some((p) => p.type !== 'ObjectProperty' || p.computed))
+        return null;
+      const names = arg.properties.filter((p) => (p.key.name ?? p.key.value) === 'name');
+      if (names.length > 1) return null;
+      if (names.length)
+        return names[0].value.type === 'StringLiteral' ? names[0].value.value : null;
+    } else if (!['ArrowFunctionExpression', 'FunctionExpression'].includes(arg.type))
+      return null;
   }
   return methodName;
 }
@@ -1421,17 +1453,18 @@ function relOf(cwd, abs) {
   return path.relative(cwd, abs).split(path.sep).join('/');
 }
 
-function* walk(dir) {
+function* walk(dir, unread = () => {}) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
+    unread(dir);
     return;
   }
   for (const e of entries.sort((a, b) => cmp(a.name, b.name))) {
     if (EXCLUDE.has(e.name)) continue;
     const abs = path.join(dir, e.name);
-    if (e.isDirectory()) yield* walk(abs);
+    if (e.isDirectory()) yield* walk(abs, unread);
     else if (/\.(m?ts|m?js|cts|cjs)$/.test(e.name) && !/\.d\.ts$/.test(e.name)) yield abs;
   }
 }

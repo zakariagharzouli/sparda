@@ -2,6 +2,8 @@
 // Covers: 2.1 multi-param+query, 2.2 sub-router, 2.3 write verbs, 2.4 docstring defense,
 // 2.5 latency antigen (+ no-false-antigen), 2.6 big payload, 2.7 concurrency,
 // 2.8 naming collision, 2.9 CJS variant, 2.10 invalid input.
+import os from 'node:os';
+import path from 'node:path';
 import { Harness, sleep } from './harness.mjs';
 
 const R = { phase: 2, steps: [] };
@@ -128,7 +130,7 @@ try {
 
 // ───────────────────────────── 2.9 CJS variant ─────────────────────────────
 await sleep(500);
-const hc = new Harness({ appDir: 'C:/Users/zakwi/Desktop/sparda-demo-cjs', entry: 'server.js', quarantineMs: 3000, eventPollMs: 400 });
+const hc = new Harness({ appDir: path.join(os.homedir(), 'Desktop', 'sparda-demo-cjs'), entry: 'server.js', quarantineMs: 3000, eventPollMs: 400 });
 try {
   await hc.startHost();
   hc.startBridge();

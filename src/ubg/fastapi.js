@@ -42,8 +42,20 @@ export function extractFastAPI(cwd, entryFile, pythonCmd = 'python') {
     );
   }
   if (payload.error) throw new Error(payload.error);
+  if (
+    ![
+      'routes',
+      'helpers',
+      'globalMiddlewares',
+      'skipped',
+      'unknownHandlers',
+      'scannedFiles',
+    ].every((key) => Array.isArray(payload[key]))
+  )
+    throw new Error('FastAPI UBG extractor returned an incomplete inventory');
 
   const skipped = payload.skipped ?? [];
+  const unknownHandlers = [...payload.unknownHandlers];
 
   // global middlewares: FastAPI(dependencies=[…]) + @app.middleware('http')
   const globalMiddlewares = [];
@@ -51,9 +63,17 @@ export function extractFastAPI(cwd, entryFile, pythonCmd = 'python') {
     if (gm.resolved) {
       globalMiddlewares.push({ ...gm.resolved, role: 'middleware' });
     } else {
+      unknownHandlers.push({
+        kind: 'UnknownHandler',
+        via: 'unresolved-global-dependency',
+        target: gm.target ?? null,
+        file: gm.file ?? null,
+        line: gm.line ?? null,
+      });
       skipped.push({
         reason: `global dependency '${gm.target}' not resolved`,
         file: null,
+        risk: 'high',
       });
     }
   }
@@ -64,7 +84,7 @@ export function extractFastAPI(cwd, entryFile, pythonCmd = 'python') {
     helpers: payload.helpers ?? [],
     skipped,
     // the Python extractor emits the same declaration channel (ADR-079)
-    unknownHandlers: payload.unknownHandlers ?? [],
+    unknownHandlers,
     scannedFiles: payload.scannedFiles ?? [],
   };
 }

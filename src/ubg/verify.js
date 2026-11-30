@@ -10,6 +10,7 @@ import { compileUBG } from './compile.js';
 import { canonicalizeGraph, validateGraph, EDGE_KINDS, NODE_KINDS } from './schema.js';
 import { emitOpenAPI } from './openapi-emit.js';
 import { extractOpenAPI } from './openapi.js';
+import { registrationIntegrity } from './conservation.js';
 
 const NODE_SET = new Set(NODE_KINDS);
 const EDGE_SET = new Set(EDGE_KINDS);
@@ -68,6 +69,14 @@ export function verifyProject(cwd, { openapi = null } = {}) {
     'no dangling edges, only known kinds',
     structural,
     structuralDetail,
+  );
+
+  const integrity = registrationIntegrity(a.graph);
+  record(
+    'Soundness (§3.1)',
+    'registration chains have unambiguous provenance',
+    integrity.ok,
+    integrity.issues.map((i) => `${i.route}: ${i.reason}`).join('; '),
   );
 
   // Soundness of DeadPathElimination: every surviving non-entrypoint,

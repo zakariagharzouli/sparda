@@ -186,3 +186,116 @@ export function certifyGraphPass(pass, beforeGraph, afterGraph, result = {}) {
     invariantsPreserved: ['graph-valid-after-pass'],
   });
 }
+
+// The lowering boundary: an unread registration has a declaration, never a
+// guessed identity. Ambiguous registrations cannot share guards by merging.
+export function admitRegistrations(extracted) {
+  const unknownHandlers = [...(extracted.unknownHandlers ?? [])];
+  const skipped = [...(extracted.skipped ?? [])];
+  const reject = (route, reason) => {
+    const file = route?.sourceFile ?? null;
+    const line = route?.sourceLine ?? null;
+    unknownHandlers.push({
+      kind: 'UnknownHandler',
+      via: 'registration-contract',
+      target: route?.chain?.at(-1)?.name ?? null,
+      file,
+      line,
+      reason,
+    });
+    skipped.push({ file, line, reason, risk: 'high' });
+  };
+  if (!Array.isArray(extracted.routes)) {
+    reject(null, 'lowering returned no readable registration inventory');
+    return { ...extracted, routes: [], unknownHandlers, skipped };
+  }
+  const groups = new Map();
+  for (const route of extracted.routes) {
+    if (
+      typeof route?.path !== 'string' ||
+      !(route.path.startsWith('/') || route.path.startsWith('(action) ')) ||
+      typeof route.method !== 'string' ||
+      !/^(get|post|put|patch|delete|options|head|trace|connect)$/i.test(route.method) ||
+      typeof route.sourceFile !== 'string' ||
+      !route.sourceFile ||
+      !Number.isInteger(route.sourceLine) ||
+      route.sourceLine < 0 ||
+      !Array.isArray(route.chain) ||
+      route.chain.length === 0
+    ) {
+      reject(
+        route,
+        'unmeasured structural route: registration identity, provenance or handler chain is unreadable',
+      );
+      continue;
+    }
+    const id = `${route.method.toUpperCase()} ${route.path}`;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(route);
+  }
+  const routes = [];
+  for (const [id, group] of groups) {
+    // Identical expansion of the SAME source registration is idempotent.
+    // Distinct source chains at one address need ordering/version constraints
+    // the current IR does not represent; their semantics remain UNKNOWN.
+    const identities = new Set(
+      group.map((r) =>
+        JSON.stringify([
+          r.sourceFile,
+          r.sourceLine,
+          r.chain.map((s) => [s.sourceFile, s.sourceLine, s.name, s.role]),
+        ]),
+      ),
+    );
+    if (identities.size > 1) {
+      for (const route of group)
+        reject(
+          route,
+          `ambiguous registrations for ${id} — source chains cannot be merged`,
+        );
+      continue;
+    }
+    routes.push(group[0]);
+  }
+  return { ...extracted, routes, unknownHandlers, skipped };
+}
+
+// A law about the IR, not a vulnerability in the application. Shared middleware
+// across DIFFERENT route tags is valid. Diverging steps at one order within a
+// single route tag cannot encode the translator's linear registration chain.
+export function registrationIntegrity(graph) {
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [...graph.nodes.values()];
+  const entries = new Set(nodes.filter((n) => n.kind === 'entrypoint').map((n) => n.id));
+  const orders = new Map();
+  const issues = [];
+  for (const edge of graph.edges) {
+    if (edge.kind !== 'control_flow' || !edge.meta?.route) continue;
+    if (!entries.has(edge.meta.route)) {
+      issues.push({ reason: 'unknown registration tag', route: edge.meta.route });
+      continue;
+    }
+    const key = JSON.stringify([edge.meta.route, edge.meta.order]);
+    if (!orders.has(key)) orders.set(key, new Set());
+    orders.get(key).add(JSON.stringify([edge.from, edge.to]));
+  }
+  for (const [key, pairs] of orders)
+    if (pairs.size > 1) {
+      const [route, order] = JSON.parse(key);
+      issues.push({
+        reason: 'incompatible registration chains',
+        route,
+        order,
+        edges: [...pairs].sort().map((pair) => JSON.parse(pair)),
+      });
+    }
+  for (const node of nodes)
+    if (
+      node.kind === 'entrypoint' &&
+      (typeof node.loc?.file !== 'string' ||
+        !node.loc.file ||
+        !Number.isInteger(node.loc.line) ||
+        node.loc.line < 0)
+    )
+      issues.push({ reason: 'unresolved entrypoint provenance', route: node.id });
+  return { ok: issues.length === 0, issues };
+}

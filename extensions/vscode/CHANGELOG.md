@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.74.0
+- **Version aligned with the `sparda-mcp` 0.74.0 engine.** The extension itself is unchanged; the
+  engine it runs now reads more NestJS controller prefixes, declares the routes it cannot place
+  instead of inventing an address, and never calls a partly read app `measured`. Expect fewer,
+  more honest numbers on large NestJS projects.
+
 ## 0.71.0
 - **The CLI can be installed from the error.** When the engine is missing, the notification
   carries an **Install sparda-mcp** button. It runs in a terminal you can see — never a

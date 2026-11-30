@@ -347,9 +347,9 @@ export function moduleBindingCounts(moduleFiles) {
 // So the module-literal proof is factored out and asked WITHOUT routes. It is the
 // SAME grammar, in the same file, reading the same literals: one literal `@Module`
 // (with `Module` from `@nestjs/common`), literal `controllers` and `providers`
-// lists, an official `forFeature` registration, exact relative imports, ordinary
-// undecorated typed injection, and a class that the target file DECLARES rather
-// than re-exports.
+// lists, exact relative imports, ordinary undecorated typed injection, and a class
+// that the target file DECLARES rather than re-exports. (Not the `forFeature`
+// registration ADR-102 also asks for — see the measurement at the gate below.)
 //
 // → Map<`${controllerFile}#${ControllerClass}`, Map<field, { file, name }>>
 //
@@ -375,11 +375,31 @@ export function provedProviderBindings({ moduleFiles }) {
       // picking the entries that "look plain" out of a list containing a token is
       // the guess this grammar exists to avoid.
       if (!controllers?.length || !providers) continue;
-      // Deliberately the SAME module conditions ADR-102 accepts, `forFeature`
-      // included. The binding alone would be a wider gate — and a wider gate is a
-      // wider claim, which owes its own measurement. Keeping them identical is
-      // what makes "seed only where a linkage is already proved" literally true.
-      if (!featureRegistrationOf(obj, mod)) continue;
+      // The module conditions ADR-102 accepts, MINUS the `forFeature` registration.
+      // The binding used to demand it too, on the stated ground that "the binding
+      // alone would be a wider gate, and a wider gate owes its own measurement".
+      // This is that measurement (2026-11-15, pinned corpus):
+      //   - `forFeature` proves which ENTITIES a module registers. It says nothing
+      //     about which class the container binds to a constructor parameter — the
+      //     question this function answers — and every condition that DOES settle
+      //     the binding is kept below: literal lists, uniqueness across the module
+      //     set, undecorated injection, exact relative import, declared-not-
+      //     re-exported class.
+      //   - A Prisma application never calls `forFeature`, so on Ghostfolio and
+      //     Cal.com the map was EMPTY and no request surface ever crossed a
+      //     controller → provider seam. Of the 20 hand-labelled grey-zone routes,
+      //     9 were safe by a session identity handed to a service.
+      //   - Lifted, together with destructured-parameter seeding (`seedTaint`):
+      //     findings on all six repositories are IDENTICAL (same rules, same
+      //     counts); Ghostfolio goes from 25 to 29 session-origin filters and from
+      //     63 to 65 owner scopes; the grey zone goes from 20 to 18 routes, the two
+      //     leaving being the two a human reader had labelled safe by session
+      //     (`POST /watchlist`, `DELETE /watchlist/:dataSource/:symbol`).
+      //   - NOT measured: whether a route outside the labelled 20 changed class.
+      //     Cal.com is unchanged (0 session origins): its identity enters through a
+      //     custom parameter decorator, which is not read.
+      // ADR-102's own linkage (`nestDirectProviderLinkages`) keeps `forFeature`:
+      // it makes a claim about entities, where the registration IS the evidence.
 
       for (const ctrlName of controllers) {
         const ctrlTarget = relativeTarget(mod, ctrlName);
