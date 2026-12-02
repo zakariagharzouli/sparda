@@ -10,7 +10,8 @@ import json
 import os
 import re
 import sys
-from fastapi_constants import registration_path
+from fastapi_constants import (HOST_PYTHON, parse_python, registration_path,
+                               settings_attribute)
 
 MAX_EFFECTS = 40
 MAX_RETURN_SHAPES = 10
@@ -291,10 +292,26 @@ def is_http_denial(exc):
     if fname != "HTTPException":
         return False
     for kw in exc.keywords:
-        if kw.arg == "status_code" and lit(kw.value) in (401, 403):
+        if kw.arg == "status_code" and denial_status(kw.value):
             return True
-    if exc.args and lit(exc.args[0]) in (401, 403):
+    if exc.args and denial_status(exc.args[0]):
         return True
+    return False
+
+
+# The two denial codes, as an int literal or as the named constant every FastAPI /
+# Starlette app imports (`status.HTTP_403_FORBIDDEN`, `from starlette.status import …`).
+# A NAME only, never a value: a variable holding 403 is not read (it could be anything).
+DENIAL_STATUS_NAMES = ("HTTP_401_UNAUTHORIZED", "HTTP_403_FORBIDDEN")
+
+
+def denial_status(node):
+    if lit(node) in (401, 403):
+        return True
+    if isinstance(node, ast.Attribute):
+        return node.attr in DENIAL_STATUS_NAMES
+    if isinstance(node, ast.Name):
+        return node.id in DENIAL_STATUS_NAMES
     return False
 
 
@@ -629,6 +646,11 @@ class UbgExtractor:
         self.scanned_files = []
         self.visited = set()
         self.mounts = []
+        # file -> {router var: own prefix} — a Blueprint/APIRouter defined in one file
+        # whose routes are declared in sibling modules that import it (Flask idiom)
+        self.router_exports = {}
+        self.parse_failures = set()  # one declared blind spot per unreadable file
+        self.normalized = set()  # files read through the PEP 758 retry
         self.mod_cache = {}  # abs_file -> parsed module facts (or {'error': …})
         self.bundle_cache = {}  # (file, qualname) -> fully-resolved scan bundle
 
@@ -677,10 +699,13 @@ class UbgExtractor:
                "instances": {}, "imports": {}, "import_names": {}}
         try:
             with open(abs_file, "r", encoding="utf-8") as f:
-                tree = ast.parse(f.read(), filename=abs_file)
+                tree = self.parse_source(f.read(), abs_file)
         except Exception as e:  # noqa: BLE001 — cached, surfaced by parse_file
             mod = {"error": str(e)[:80]}
             self.mod_cache[abs_file] = mod
+            # a module read only for call-following (a dependency, a service) that does
+            # not parse: every guard or effect it holds is unseen — declared, host named
+            self.declare_parse_failure(abs_file, e)
             return mod
         mod["tree"] = tree
         for node in tree.body:
@@ -954,6 +979,107 @@ class UbgExtractor:
 
     # --------------------------------------------------------------------------
 
+    def parse_source(self, src, abs_file):
+        """The single parse entry for target code (never executed). A file only Python
+        3.14 can read (PEP 758) is read through the meaning-preserving retry and the
+        fact is declared; anything else unreadable raises, to be declared by the caller."""
+        tree, normalized = parse_python(src, abs_file)
+        if normalized and abs_file not in self.normalized:
+            self.normalized.add(abs_file)
+            self.skipped.append({
+                "reason": "Python 3.14 syntax (PEP 758 `except A, B:`) read as the "
+                          "equivalent `except (A, B):` on host Python %s" % HOST_PYTHON,
+                "file": self.rel(abs_file), "risk": "low"})
+        return tree
+
+    def declare_parse_failure(self, abs_file, error):
+        if abs_file in self.parse_failures:
+            return
+        self.parse_failures.add(abs_file)
+        self.skipped.append({
+            "reason": "parse error (host Python %s): %s" % (HOST_PYTHON, str(error)[:80]),
+            "file": self.rel(abs_file),
+            "risk": "high",
+        })
+
+    @staticmethod
+    def module_statements(tree):
+        """Module-level statements, plus the top-level body of an app factory.
+
+        `def create_app(): app = Flask(__name__); …; app.register_blueprint(bp)` is the
+        canonical Flask shape (and a common FastAPI one): the app, its imports and its
+        mounts live inside a function. Only that function's TOP-LEVEL statements are
+        read — a registration under an `if` stays unread, and the unreached-route
+        backstop below declares its routes instead of losing them.
+        """
+        out = list(tree.body)
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                    isinstance(s, ast.Assign) and isinstance(s.value, ast.Call)
+                    and (getattr(s.value.func, "id", None)
+                         or getattr(s.value.func, "attr", None)) in ("Flask", "FastAPI")
+                    for s in node.body):
+                out.extend(node.body)
+        return out
+
+    # directories that never carry the served application
+    BACKSTOP_SKIP = {".git", ".venv", "venv", "env", "node_modules", "site-packages",
+                     "__pycache__", "migrations", "tests", "test", "docs", ".tox",
+                     "build", "dist"}
+
+    def declare_unreached_routes(self, limit=3000):
+        """The registration invariant (ADR-079) applied to whole files: a route
+        decorator (`@x.route('/…')`, `@x.get('/…')`, …) in a project file the mount
+        walk never reached is a real endpoint SPARDA did not analyse. Declare it, at
+        a risk that bars PROVEN, instead of reporting fewer routes in silence.
+        Measured: miguelgrinberg/microblog compiled to 0 routes and 0 blind spots."""
+        scanned = set(self.scanned_files)
+        seen = 0
+        for base, dirs, files in os.walk(self.root):
+            dirs[:] = sorted(d for d in dirs if d not in self.BACKSTOP_SKIP
+                             and not d.startswith("."))
+            for name in sorted(files):
+                if not name.endswith(".py"):
+                    continue
+                seen += 1
+                if seen > limit:
+                    self.skipped.append({
+                        "reason": "unreached-route backstop stopped at %d files" % limit,
+                        "file": None, "risk": "high"})
+                    return
+                abs_path = os.path.join(base, name)
+                rel = self.rel(abs_path)
+                if rel in scanned:
+                    continue
+                try:
+                    with open(abs_path, encoding="utf-8") as fh:
+                        tree, _ = parse_python(fh.read(), abs_path)
+                except Exception:  # noqa: BLE001 — not a route file we can read
+                    continue
+                for node in ast.walk(tree):
+                    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    for dec in node.decorator_list:
+                        if not (isinstance(dec, ast.Call)
+                                and isinstance(dec.func, ast.Attribute)
+                                and isinstance(dec.func.value, ast.Name)
+                                and dec.func.attr in ("route",) + HTTP_VERBS
+                                and dec.args
+                                and isinstance(dec.args[0], ast.Constant)
+                                and isinstance(dec.args[0].value, str)
+                                and dec.args[0].value.startswith("/")):
+                            continue
+                        self.unknown_handlers.append({
+                            "kind": "UnknownHandler",
+                            "via": "unreached-route-registration",
+                            "file": rel, "line": node.lineno, "target": node.name})
+                        self.skipped.append({
+                            "reason": "route %s in a file no app or mount reaches — "
+                                      "registered somewhere SPARDA did not follow"
+                                      % dec.args[0].value,
+                            "file": rel, "line": node.lineno, "risk": "high"})
+                        break
+
     def run(self):
         self.parse_file(self.entry_file, "", 0)
         # growing queue, NOT a snapshot: a mounted router file can itself
@@ -963,6 +1089,7 @@ class UbgExtractor:
             prefix, file_path, _name, depth = self.mounts[i]
             i += 1
             self.parse_file(file_path, prefix, depth)
+        self.declare_unreached_routes()
         self.routes.sort(key=lambda r: (r["path"], r["method"]))
         return {
             "routes": self.routes,
@@ -991,12 +1118,11 @@ class UbgExtractor:
         try:
             with open(abs_file, "r", encoding="utf-8") as f:
                 src = f.read()
-            tree = ast.parse(src, filename=abs_file)
+            tree = self.parse_source(src, abs_file)
         except Exception as e:  # noqa: BLE001 — reported, never swallowed
-            self.skipped.append({
-                "reason": "parse error: " + str(e)[:80],
-                "file": self.rel(abs_file),
-            })
+            # A mounted router file this interpreter cannot read: its routes are unseen, and
+            # the reason names the host Python, since another version might read it (R3).
+            self.declare_parse_failure(abs_file, e)
             return
         rel_file = self.rel(abs_file)
         from fastapi_security import mark_security_calls
@@ -1009,17 +1135,32 @@ class UbgExtractor:
         app_vars, router_vars, router_prefixes, router_deps, import_map = (
             set(), set(), {}, {}, {})
         functions = {}  # name -> ast node (module level)
+        statements = self.module_statements(tree)
+        sibling_modules = []
 
-        for node in tree.body:
+        for node in statements:
             if isinstance(node, ast.ImportFrom):
                 dots = "." * node.level if node.level > 0 else ""
                 mod = dots + (node.module or "")
                 for n in node.names:
                     local = n.asname or n.name
-                    resolved = (self.resolve_import(abs_file, mod + "." + n.name)
-                                or self.resolve_import(abs_file, mod))
+                    as_module = self.resolve_import(abs_file, mod + "." + n.name)
+                    resolved = as_module or self.resolve_import(abs_file, mod)
                     if resolved:
                         import_map[local] = resolved
+                    # `from app.api import bp` in a route module: bp is the router the
+                    # parent package defined — its routes belong to that router
+                    exported = self.router_exports.get(resolved or "", {})
+                    if not as_module and n.name in exported:
+                        router_vars.add(local)
+                        router_prefixes[local] = exported[n.name]
+                        router_deps[local] = []
+                    # `from app.api import users` at module level of the package that
+                    # defines the router: a sibling module carrying its routes
+                    if as_module and node in tree.body and \
+                            os.path.dirname(as_module) == os.path.dirname(abs_file) and \
+                            as_module != abs_file:
+                        sibling_modules.append(as_module)
             elif isinstance(node, ast.Import):
                 for n in node.names:
                     resolved = self.resolve_import(abs_file, n.name)
@@ -1059,6 +1200,15 @@ class UbgExtractor:
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 functions[node.name] = node
 
+        # routers DEFINED here (not imported) are exported to sibling route modules,
+        # which are then walked under the same mount prefix
+        own_routers = {v: router_prefixes.get(v, "") for v in router_vars
+                       if v not in import_map}
+        if own_routers:
+            self.router_exports[abs_file] = own_routers
+            for sibling in sibling_modules:
+                self.mounts.append((prefix, sibling, "<sibling>", depth))
+
         # helpers: module-level defs that are NOT route handlers
         route_handler_names = set()
         for node in tree.body:
@@ -1096,7 +1246,7 @@ class UbgExtractor:
                     gm["resolved"] = step
 
         # routes + mounts
-        for node in tree.body:
+        for node in statements:
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 self.collect_mount(node.value, abs_file, prefix, import_map,
                                    router_vars, router_prefixes, depth)
@@ -1174,6 +1324,10 @@ class UbgExtractor:
             for kw in dec.keywords:
                 if kw.arg == "dependencies":
                     dep_names.extend(self.dep_targets_of(kw.value, rel_file))
+            # dependencies carried by a parameter's TYPE (`user: CurrentUser`, where
+            # CurrentUser = Annotated[User, Depends(get_current_user)]) — resolved in
+            # the module that declares the alias, not in the handler's module
+            alias_steps = []
             for arg, default in self.args_with_defaults(node):
                 target = depends_target(default) if default is not None else None
                 if target:
@@ -1184,6 +1338,19 @@ class UbgExtractor:
                         callee.attr if isinstance(callee, ast.Attribute) else None)
                     if name == "Depends" or getattr(default, "_sparda_security", False):
                         self.declare_dependency(rel_file, node.lineno, name)
+                elif default is None and arg.annotation is not None:
+                    found = self.annotated_dependency(arg.annotation, import_map, abs_file)
+                    if found == "unreadable":
+                        self.declare_dependency(rel_file, node.lineno, arg.arg)
+                    elif found:
+                        dep_name, dep_module = found
+                        step = self.resolve_dep_in(dep_name, dep_module)
+                        if step:
+                            step["role"] = "middleware"
+                            alias_steps.append(step)
+                        else:
+                            self.declare_dependency(rel_file, node.lineno, target=dep_name)
+            chain.extend(alias_steps)
             for dep_name in dep_names:
                 step = self.resolve_dep(dep_name, functions, import_map,
                                         rel_file, abs_file)
@@ -1386,6 +1553,40 @@ class UbgExtractor:
                      "guardSignals": {"deniesWithStatus": True}},
         }
 
+    def settings_prefix(self, keywords, name, import_map, abs_file, line):
+        """`prefix=settings.API_V1_STR` — the official FastAPI template's mount.
+
+        Read only through the closed grammar of `settings_attribute` (never executed).
+        Everything else stays unreadable and is declared, exactly as before. When the
+        settings class has a base (pydantic BaseSettings), the environment can replace
+        the default: the routes are placed under the DEFAULT and that assumption is
+        declared on the ledger. The prefix only moves the URL; the route's guards and
+        effects are analysed from its own source either way.
+        """
+        if any(k.arg is None for k in keywords):
+            return None
+        values = [k.value for k in keywords if k.arg == name]
+        if len(values) != 1:
+            return None
+        expr = values[0]
+        if not (isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name)):
+            return None
+        module_file = import_map.get(expr.value.id)
+        if not module_file:
+            return None
+        found = settings_attribute(module_file, expr.value.id, expr.attr)
+        if not found:
+            return None
+        value, overridable = found
+        if overridable:
+            self.skipped.append({
+                "reason": "mount prefix read as the default of %s.%s (%s); the environment "
+                          "can change it, so routes are placed under the default"
+                          % (expr.value.id, expr.attr, value),
+                "file": self.rel(abs_file), "line": line, "risk": "medium",
+            })
+        return value
+
     def collect_mount(self, call, abs_file, prefix, import_map, router_vars,
                       router_prefixes, depth=0):
         # FastAPI `app.include_router(r, prefix=…)` and Flask
@@ -1406,6 +1607,9 @@ class UbgExtractor:
         if not router_name:
             return
         mount_prefix = prefix_value(call.keywords, prefix_kw)
+        if mount_prefix is None:
+            mount_prefix = self.settings_prefix(call.keywords, prefix_kw, import_map,
+                                                abs_file, call.lineno)
         if mount_prefix is None:
             self.declare_registration(self.rel(abs_file), call.lineno, router_name, "unreadable mount prefix")
             return
@@ -1456,6 +1660,85 @@ class UbgExtractor:
                         "sourceLine": node.lineno,
                         "scan": self.deep_scan(node, tmod)}
         return None
+
+    def module_tree(self, abs_file):
+        cache = self.__dict__.setdefault("alias_trees", {})
+        if abs_file not in cache:
+            try:
+                with open(abs_file, encoding="utf-8") as fh:
+                    cache[abs_file] = self.parse_source(fh.read(), abs_file)
+            except (OSError, SyntaxError, ValueError):
+                cache[abs_file] = None
+        return cache[abs_file]
+
+    def annotated_dependency(self, annotation, import_map, abs_file, depth=0):
+        """The dependency a parameter's type carries, or None when the type carries none.
+
+        `Annotated[T, Depends(fn)]` directly, or a Name bound exactly once at module level
+        to such an Annotated (in this file, or in the module it is imported from). Returns
+        (fn_name, module_file) — fn resolved in the module that WROTE the Annotated — or
+        "unreadable" when an Annotated carries a dependency this reader cannot name
+        (declared by the caller, never guessed). Never executes anything.
+        """
+        if depth > 3:
+            return "unreadable"
+        if isinstance(annotation, ast.Subscript):
+            base = annotation.value
+            bname = base.id if isinstance(base, ast.Name) else (
+                base.attr if isinstance(base, ast.Attribute) else None)
+            if bname != "Annotated":
+                return None
+            parts = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else []
+            deps = [p for p in parts[1:] if isinstance(p, ast.Call) and (
+                (isinstance(p.func, ast.Name) and p.func.id in ("Depends", "Security"))
+                or (isinstance(p.func, ast.Attribute) and p.func.attr in ("Depends", "Security")))]
+            if not deps:
+                return None
+            names = [depends_target(d) if not (
+                isinstance(d.func, ast.Name) and d.func.id == "Security"
+                or isinstance(d.func, ast.Attribute) and d.func.attr == "Security")
+                else (d.args[0].id if d.args and isinstance(d.args[0], ast.Name) else None)
+                for d in deps]
+            if len(names) != 1 or not names[0]:
+                return "unreadable"
+            return names[0], abs_file
+        if not isinstance(annotation, ast.Name):
+            return None
+        alias = annotation.id
+        tree = self.module_tree(abs_file)
+        module = abs_file
+        bound = self.alias_value(tree, alias) if tree is not None else None
+        if bound is None and alias in import_map:
+            module = import_map[alias]
+            tree = self.module_tree(module)
+            bound = self.alias_value(tree, alias) if tree is not None else None
+        if bound is None:
+            return None
+        return self.annotated_dependency(bound, {}, module, depth + 1)
+
+    @staticmethod
+    def alias_value(tree, name):
+        stores = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name
+                  and isinstance(n.ctx, (ast.Store, ast.Del))]
+        binds = [n for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
+                 and isinstance(n.targets[0], ast.Name) and n.targets[0].id == name]
+        if len(stores) != 1 or len(binds) != 1:
+            return None
+        value = binds[0].value
+        return value if isinstance(value, ast.Subscript) else None
+
+    def resolve_dep_in(self, name, module_file):
+        tmod = self.parse_module(module_file)
+        if not tmod or "error" in tmod:
+            return None
+        node = tmod["functions"].get(name)
+        if node is None:
+            return None
+        dep_rel = self.rel(module_file)
+        if dep_rel not in self.scanned_files:
+            self.scanned_files.append(dep_rel)
+        return {"name": name, "sourceFile": dep_rel, "sourceLine": node.lineno,
+                "scan": self.deep_scan(node, tmod)}
 
     def args_with_defaults(self, fn):
         args = fn.args.args + fn.args.kwonlyargs

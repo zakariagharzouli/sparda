@@ -46,10 +46,13 @@ export function treeChecks({ dirty, branch, head, remote, fetched = true }) {
 // A partial bump is a real shape: `package.json` moves, `server.json` carries the version
 // TWICE and `glama.json` once, and a release-time grep of one of them says everything is
 // fine. Fields are addressed by path so a manifest gaining a second copy is one string.
+//
+// NOT the VS Code extension (ADR-120): it is versioned on its own, because it runs the
+// project's installed engine instead of bundling one. Its own consistency (a CHANGELOG entry
+// for its version) is locked in tests/release-sync.test.js.
 export const MANIFEST_FIELDS = [
   ['server.json', ['version', 'packages.0.version']],
   ['glama.json', ['version']],
-  ['extensions/vscode/package.json', ['version']],
 ];
 
 export function manifestChecks(version, docs) {

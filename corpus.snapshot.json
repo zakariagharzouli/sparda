@@ -200,15 +200,15 @@
     "findingsByRule": {
       "IRREVERSIBLE_OBSERVABLE": 31
     },
-    "dbWrites": 643,
+    "dbWrites": 633,
     "dbReads": 90,
     "guards": 1861,
     "guardsVerified": 581,
-    "coverage": 52,
+    "coverage": 52.4,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 589,
+        "high": 579,
         "medium": 117,
         "low": 1280
       },
@@ -292,16 +292,16 @@
       }
     },
     "originCoverage": {
-      "occurrences": 1208,
+      "occurrences": 1197,
       "filter": {
         "linked": 0,
         "empty": 321,
-        "unmeasured": 887
+        "unmeasured": 876
       },
       "data": {
         "linked": 0,
         "empty": 883,
-        "unmeasured": 325
+        "unmeasured": 314
       },
       "linked": []
     },
@@ -318,7 +318,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 1212,
+      "unmeasuredRoles": 1190,
       "paths": []
     },
     "_pinned": {
@@ -339,15 +339,15 @@
       "IRREVERSIBLE_OBSERVABLE": 2,
       "UNGUARDED_MUTATION": 5
     },
-    "dbWrites": 416,
-    "dbReads": 232,
+    "dbWrites": 346,
+    "dbReads": 230,
     "guards": 452,
     "guardsVerified": 452,
-    "coverage": 56.5,
+    "coverage": 62.5,
     "routeRisk": {
       "byRisk": {
         "critical": 0,
-        "high": 303,
+        "high": 233,
         "medium": 11,
         "low": 0
       },
@@ -355,16 +355,16 @@
       "blockedByCause": {}
     },
     "originCoverage": {
-      "occurrences": 1068,
+      "occurrences": 959,
       "filter": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 1068
+        "unmeasured": 959
       },
       "data": {
         "linked": 0,
         "empty": 0,
-        "unmeasured": 1068
+        "unmeasured": 959
       },
       "linked": []
     },
@@ -380,7 +380,7 @@
       "facts": 0,
       "resolved": 0,
       "unknown": 0,
-      "unmeasuredRoles": 2136,
+      "unmeasuredRoles": 1918,
       "paths": []
     },
     "_pinned": {
@@ -963,6 +963,255 @@
     "_pinned": {
       "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
       "date": "2023-06-21"
+    }
+  },
+  "fastapi-template": {
+    "verdict": "PARTIAL",
+    "routes": 22,
+    "premiseOracle": null,
+    "premiseProbed": 0,
+    "premiseGaps": 0,
+    "premiseBasis": "unmeasured",
+    "findings": 0,
+    "advisories": 0,
+    "findingsByRule": {},
+    "dbWrites": 11,
+    "dbReads": 7,
+    "guards": 2,
+    "guardsVerified": 2,
+    "coverage": 37.5,
+    "routeRisk": {
+      "byRisk": {
+        "critical": 0,
+        "high": 13,
+        "medium": 1,
+        "low": 1
+      },
+      "blocked": null,
+      "blockedByCause": null
+    },
+    "originCoverage": {
+      "occurrences": 30,
+      "filter": {
+        "linked": 0,
+        "empty": 0,
+        "unmeasured": 30
+      },
+      "data": {
+        "linked": 0,
+        "empty": 0,
+        "unmeasured": 30
+      },
+      "linked": []
+    },
+    "providerLinkage": {
+      "linked": null,
+      "withEffect": null,
+      "declined": null,
+      "byReason": null
+    },
+    "dataFlowPaths": {
+      "facts": 0,
+      "resolved": 0,
+      "unknown": 0,
+      "unmeasuredRoles": 60,
+      "paths": []
+    },
+    "_pinned": {
+      "commit": "f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd",
+      "date": "2026-11-26"
+    }
+  },
+  "microblog": {
+    "verdict": "PARTIAL",
+    "routes": 33,
+    "premiseOracle": null,
+    "premiseProbed": 0,
+    "premiseGaps": 0,
+    "premiseBasis": "unmeasured",
+    "findings": 0,
+    "advisories": 3,
+    "findingsByRule": {
+      "UNGUARDED_MUTATION": 3
+    },
+    "dbWrites": 4,
+    "dbReads": 14,
+    "guards": 20,
+    "guardsVerified": 20,
+    "coverage": 36.4,
+    "routeRisk": {
+      "byRisk": {
+        "critical": 0,
+        "high": 1,
+        "medium": 13,
+        "low": 0
+      },
+      "blocked": null,
+      "blockedByCause": null
+    },
+    "originCoverage": {
+      "occurrences": 24,
+      "filter": {
+        "linked": 0,
+        "empty": 0,
+        "unmeasured": 24
+      },
+      "data": {
+        "linked": 0,
+        "empty": 0,
+        "unmeasured": 24
+      },
+      "linked": []
+    },
+    "providerLinkage": {
+      "linked": null,
+      "withEffect": null,
+      "declined": null,
+      "byReason": null
+    },
+    "dataFlowPaths": {
+      "facts": 0,
+      "resolved": 0,
+      "unknown": 0,
+      "unmeasuredRoles": 48,
+      "paths": []
+    },
+    "_pinned": {
+      "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752",
+      "date": "2025-04-06"
+    }
+  },
+  "nestjs-realworld": {
+    "verdict": "NOT_PROVEN",
+    "routes": 21,
+    "premiseOracle": "convention",
+    "premiseProbed": 21,
+    "premiseGaps": 0,
+    "premiseBasis": "unmeasured",
+    "findings": 1,
+    "advisories": 1,
+    "findingsByRule": {
+      "UNGUARDED_MUTATION": 2
+    },
+    "dbWrites": 17,
+    "dbReads": 0,
+    "guards": 21,
+    "guardsVerified": 12,
+    "coverage": 100,
+    "routeRisk": {
+      "byRisk": {
+        "critical": 0,
+        "high": 0,
+        "medium": 0,
+        "low": 9
+      },
+      "blocked": [],
+      "blockedByCause": {}
+    },
+    "originCoverage": {
+      "occurrences": 17,
+      "filter": {
+        "linked": 0,
+        "empty": 4,
+        "unmeasured": 13
+      },
+      "data": {
+        "linked": 2,
+        "empty": 11,
+        "unmeasured": 4
+      },
+      "linked": [
+        "entrypoint:PUT /articles/:slug data body.article",
+        "entrypoint:PUT /user data body.user"
+      ]
+    },
+    "providerLinkage": {
+      "linked": [
+        "entrypoint:DELETE /articles/:slug typeorm ArticleService.delete delete(ArticleEntity)",
+        "entrypoint:DELETE /articles/:slug/comments/:id typeorm ArticleService.deleteComment delete(Comment)",
+        "entrypoint:DELETE /articles/:slug/comments/:id typeorm ArticleService.deleteComment findOne(ArticleEntity)",
+        "entrypoint:DELETE /articles/:slug/comments/:id typeorm ArticleService.deleteComment findOne(Comment)",
+        "entrypoint:DELETE /articles/:slug/comments/:id typeorm ArticleService.deleteComment save(ArticleEntity)",
+        "entrypoint:DELETE /articles/:slug/favorite typeorm ArticleService.unFavorite findOne(ArticleEntity)",
+        "entrypoint:DELETE /articles/:slug/favorite typeorm ArticleService.unFavorite findOne(UserEntity)",
+        "entrypoint:DELETE /articles/:slug/favorite typeorm ArticleService.unFavorite save(ArticleEntity)",
+        "entrypoint:DELETE /articles/:slug/favorite typeorm ArticleService.unFavorite save(UserEntity)",
+        "entrypoint:DELETE /profiles/:username/follow typeorm ProfileService.unFollow delete(FollowsEntity)",
+        "entrypoint:DELETE /profiles/:username/follow typeorm ProfileService.unFollow findOne(UserEntity)",
+        "entrypoint:DELETE /users/:slug typeorm UserService.delete delete(UserEntity)",
+        "entrypoint:GET /articles typeorm ArticleService.findAll findOne(UserEntity)",
+        "entrypoint:GET /articles/:slug typeorm ArticleService.findOne findOne(ArticleEntity)",
+        "entrypoint:GET /articles/:slug/comments typeorm ArticleService.findComments findOne(ArticleEntity)",
+        "entrypoint:GET /articles/feed typeorm ArticleService.findFeed find(FollowsEntity)",
+        "entrypoint:GET /profiles/:username typeorm ProfileService.findProfile findOne(FollowsEntity)",
+        "entrypoint:GET /profiles/:username typeorm ProfileService.findProfile findOne(UserEntity)",
+        "entrypoint:GET /tags typeorm TagService.findAll find(TagEntity)",
+        "entrypoint:GET /user typeorm UserService.findByEmail findOne(UserEntity)",
+        "entrypoint:POST /articles typeorm ArticleService.create findOne(UserEntity)",
+        "entrypoint:POST /articles typeorm ArticleService.create save(ArticleEntity)",
+        "entrypoint:POST /articles typeorm ArticleService.create save(UserEntity)",
+        "entrypoint:POST /articles/:slug/comments typeorm ArticleService.addComment findOne(ArticleEntity)",
+        "entrypoint:POST /articles/:slug/comments typeorm ArticleService.addComment save(ArticleEntity)",
+        "entrypoint:POST /articles/:slug/comments typeorm ArticleService.addComment save(Comment)",
+        "entrypoint:POST /articles/:slug/favorite typeorm ArticleService.favorite findOne(ArticleEntity)",
+        "entrypoint:POST /articles/:slug/favorite typeorm ArticleService.favorite findOne(UserEntity)",
+        "entrypoint:POST /articles/:slug/favorite typeorm ArticleService.favorite save(ArticleEntity)",
+        "entrypoint:POST /articles/:slug/favorite typeorm ArticleService.favorite save(UserEntity)",
+        "entrypoint:POST /profiles/:username/follow typeorm ProfileService.follow findOne(FollowsEntity)",
+        "entrypoint:POST /profiles/:username/follow typeorm ProfileService.follow findOne(UserEntity)",
+        "entrypoint:POST /profiles/:username/follow typeorm ProfileService.follow save(FollowsEntity)",
+        "entrypoint:POST /users typeorm UserService.create save(UserEntity)",
+        "entrypoint:POST /users/login typeorm UserService.findOne findOne(UserEntity)",
+        "entrypoint:PUT /articles/:slug typeorm ArticleService.update findOne(ArticleEntity)",
+        "entrypoint:PUT /articles/:slug typeorm ArticleService.update save(ArticleEntity)",
+        "entrypoint:PUT /user typeorm UserService.update findOne(UserEntity)",
+        "entrypoint:PUT /user typeorm UserService.update save(UserEntity)"
+      ],
+      "withEffect": 17,
+      "declined": 3,
+      "byReason": {
+        "unresolved-export": 2,
+        "unresolved-provider": 1
+      }
+    },
+    "dataFlowPaths": {
+      "facts": 41,
+      "resolved": 11,
+      "unknown": 30,
+      "unmeasuredRoles": 17,
+      "paths": [
+        "entrypoint:DELETE /articles/:slug null params.* → UNKNOWN_ACCESS_PATH",
+        "entrypoint:DELETE /articles/:slug/favorite filter req.params.slug → slug → ArticleService.unFavorite(#1) → slug → ArticleEntity.findOne(#0) → filter.slug",
+        "entrypoint:DELETE /articles/:slug/favorite null params.slug → UNKNOWN_ACCESS_PATH",
+        "entrypoint:DELETE /profiles/:username/follow filter req.params.username → username → ProfileService.unFollow(#1) → username → UserEntity.findOne(#0) → filter.username",
+        "entrypoint:DELETE /profiles/:username/follow null params.username → UNKNOWN_ACCESS_PATH",
+        "entrypoint:DELETE /users/:slug null params.* → UNKNOWN_ACCESS_PATH",
+        "entrypoint:GET /articles filter req.query → query → ArticleService.findAll(#0) → query → query.author → UserEntity.findOne(#0) → filter.username",
+        "entrypoint:GET /articles filter req.query → query → ArticleService.findAll(#0) → query → query.favorited → UserEntity.findOne(#0) → filter.username",
+        "entrypoint:GET /articles/:slug null params.slug → UNKNOWN_ACCESS_PATH",
+        "entrypoint:GET /articles/:slug/comments filter req.params.slug → slug → ArticleService.findComments(#0) → slug → ArticleEntity.findOne(#0) → filter.slug",
+        "entrypoint:GET /profiles/:username filter req.params.username → username → ProfileService.findProfile(#1) → followingUsername → UserEntity.findOne(#0) → filter.username",
+        "entrypoint:GET /profiles/:username null params.username → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /articles null body.article → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /articles/:slug/comments filter req.params.slug → slug → ArticleService.addComment(#0) → slug → ArticleEntity.findOne(#0) → filter.slug",
+        "entrypoint:POST /articles/:slug/comments null body.comment → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /articles/:slug/comments null params.slug → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /articles/:slug/favorite filter req.params.slug → slug → ArticleService.favorite(#1) → slug → ArticleEntity.findOne(#0) → filter.slug",
+        "entrypoint:POST /articles/:slug/favorite null params.slug → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /profiles/:username/follow filter req.params.username → username → ProfileService.follow(#1) → username → UserEntity.findOne(#0) → filter.username",
+        "entrypoint:POST /profiles/:username/follow null params.username → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /users null body.user → UNKNOWN_ACCESS_PATH",
+        "entrypoint:POST /users/login null body.user → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PUT /articles/:slug data req.body.article → req.body.article → articleData → ArticleService.update(#1) → articleData → <call>() → updated → data",
+        "entrypoint:PUT /articles/:slug null body.article → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PUT /articles/:slug null params.* → UNKNOWN_ACCESS_PATH",
+        "entrypoint:PUT /user data req.body.user → req.body.user → userData → UserService.update(#1) → dto → <call>() → updated → data",
+        "entrypoint:PUT /user null body.user → UNKNOWN_ACCESS_PATH"
+      ]
+    },
+    "_pinned": {
+      "commit": "c1c2cc4e448b279ff083272df1ac50d20c3304fa",
+      "date": "2021-01-18"
     }
   }
 }

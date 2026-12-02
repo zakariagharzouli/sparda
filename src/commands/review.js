@@ -20,6 +20,7 @@ import { compileUBG } from '../ubg/compile.js';
 import { canonicalizeGraph, cmp } from '../ubg/schema.js';
 import { checkGraph, diffGraphs, verdictOf } from '../ubg/apocalypse.js';
 import { surveyBlindspots, coveragePct } from '../ubg/blindspots.js';
+import { deltaBlindness } from '../ubg/delta-blindness.js';
 import { certifiableOrgan, withPremiseGaps, basisFrom } from '../ubg/premise.js';
 
 const ICONS = { critical: '✗', high: '✗', medium: '⚠', info: '·' };
@@ -39,6 +40,7 @@ export function reviewGraphs(
   candidateGraph,
   candidateReport = null,
   premise = null,
+  baseReport = null,
 ) {
   // protections this deploy REMOVED (guards, invariants, entrypoints, blast radius)
   const removed = diffGraphs(baseGraph, candidateGraph).findings;
@@ -79,9 +81,25 @@ export function reviewGraphs(
     candidateReport ? withPremiseGaps(candidateReport, premise) : undefined,
   );
   const candCov = candBlind.coverage.ratio;
-  const baseCov = surveyBlindspots(baseGraph).coverage.ratio;
+  // The DIRECTION of travel must compare like with like. The base used to be surveyed
+  // from its graph alone while the working tree carried its compile report (skipped
+  // surface, unknown handlers): two different denominators, so an EMPTY diff read
+  // "▼ -52% — harder to see" on NodeGoat (audit 01-12, defect 9). Both sides are now
+  // surveyed the same way — graph + their own compile report, no premise oracle (the
+  // oracle runs on the working tree only, so it belongs to `now`, not to the delta).
+  const baseCov = surveyBlindspots(baseGraph, baseReport ?? undefined).coverage.ratio;
+  const candDeltaCov = baseReport
+    ? surveyBlindspots(candidateGraph, candidateReport ?? undefined).coverage.ratio
+    : surveyBlindspots(candidateGraph).coverage.ratio;
+  // An empty delta is a pass only if the comparison could see protections to lose
+  // (delta-blindness.js) — otherwise "removes no protection" is unfounded.
+  const noProof =
+    findings.length === 0
+      ? deltaBlindness(baseGraph, candidateGraph, { coverage: candCov })
+      : null;
 
   return {
+    noProof,
     verdict: verdictOf(findings, candidateGraph, {
       coverage: candCov,
       blindHigh: candBlind.byRisk.critical + candBlind.byRisk.high,
@@ -98,9 +116,9 @@ export function reviewGraphs(
       base: baseCov,
       // either side null (0/0 — no measurement) → the delta does not exist
       delta:
-        candCov == null || baseCov == null
+        candDeltaCov == null || baseCov == null
           ? null
-          : Math.round((candCov - baseCov) * 1000) / 1000,
+          : Math.round((candDeltaCov - baseCov) * 1000) / 1000,
     },
   };
 }
@@ -118,7 +136,7 @@ export async function runReview(opts) {
 
   const compiled = compileUBG(cwd, { write: false, openapi: opts.openapi });
   const candidate = canonicalizeGraph(compiled.graph);
-  const baseGraph = compileAtRef(cwd, base, opts);
+  const { graph: baseGraph, report: baseReport } = compileAtRef(cwd, base, opts);
 
   // the PR gate is a gate: it may not pass a diff whose subject SPARDA never had
   const premise = await certifiableOrgan('review').premise(candidate, compiled.report, {
@@ -128,14 +146,14 @@ export async function runReview(opts) {
 
   const review = {
     base,
-    ...reviewGraphs(baseGraph, candidate, compiled.report, premise),
+    ...reviewGraphs(baseGraph, candidate, compiled.report, premise, baseReport),
   };
 
   if (opts.json) console.log(JSON.stringify(review, null, 2));
   else if (opts.markdown) console.log(renderMarkdown(review));
   else renderHuman(review);
 
-  if (!review.verdict.safe) process.exitCode = 1; // CI gate
+  if (!review.verdict.safe || review.noProof) process.exitCode = 1; // CI gate: no proof is no pass
   return review;
 }
 
@@ -180,9 +198,10 @@ function compileAtRef(cwd, ref, opts) {
     );
   }
   try {
-    return canonicalizeGraph(
-      compileUBG(tmp, { write: false, openapi: opts.openapi }).graph,
-    );
+    const { graph, report } = compileUBG(tmp, { write: false, openapi: opts.openapi });
+    // the report travels with the graph: the base's coverage must be measured on the
+    // same terms as the working tree's (see reviewGraphs)
+    return { graph: canonicalizeGraph(graph), report };
   } finally {
     try {
       execFileSync('git', ['-C', cwd, 'worktree', 'remove', '--force', tmp], {
@@ -231,6 +250,10 @@ function renderHuman(r) {
     console.log(
       "\n✗ NO PROOF — 0 routes reached in the working tree; SPARDA could not see this change's route surface (a parser-coverage gap). An empty graph proves nothing — this is NOT a pass.",
     );
+  else if (r.noProof)
+    console.log(
+      `\n⚠ NO PROOF — no difference seen, but ${r.noProof.reason}. This is NOT a pass: SPARDA could not see the protections this diff might have removed.`,
+    );
   else if (v.clean)
     console.log(
       '\n✓ PROVEN — this diff removes no protection and introduces no new risk.',
@@ -246,9 +269,11 @@ function renderMarkdown(r) {
   const c = v.counts;
   const head = !v.provable
     ? "✗ **NO PROOF** — 0 routes reached in the working tree; SPARDA could not see this change's route surface (a parser-coverage gap). An empty graph proves nothing — this is NOT a pass."
-    : v.clean
-      ? '✓ **PROVEN** — no protection removed, no new risk introduced.'
-      : `${v.safe ? '⚠ **RISKY**' : '✗ **NOT PROVEN**'} — ${c.critical} critical, ${c.high} high, ${c.medium} medium, ${c.info} info.`;
+    : r.noProof
+      ? `⚠ **NO PROOF** — no difference seen, but ${r.noProof.reason}. This is NOT a pass.`
+      : v.clean
+        ? '✓ **PROVEN** — no protection removed, no new risk introduced.'
+        : `${v.safe ? '⚠ **RISKY**' : '✗ **NOT PROVEN**'} — ${c.critical} critical, ${c.high} high, ${c.medium} medium, ${c.info} info.`;
   const lines = [`## 🔍 SPARDA semantic review (vs \`${r.base}\`)`, '', head, ''];
   if (r.coverage) {
     const pct = coveragePct(r.coverage.now);

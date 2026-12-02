@@ -162,6 +162,13 @@ export async function runApocalypse(opts) {
         console.log(`      ✗ ${g.method} ${g.path}`);
       if (premise.gaps.length > 8)
         console.log(`      … and ${premise.gaps.length - 8} more`);
+    } else if (verdict.clean && verdict.partial) {
+      // The same word prove and the badge print (verdictState → PARTIAL). apocalypse used to
+      // print a bare "✓ PROVEN" here while prove said "PROVEN (PARTIAL)" for the same tree
+      // (microblog: 36% resolved, a high-risk blind spot) — two commands, two answers.
+      console.log(
+        `◑ PROVEN (PARTIAL) — ${obligations} obligation(s) discharged, zero violations over what was resolved; the rest of the surface (unresolved behavior, blind spots or an unmeasured premise) is NOT asserted safe.`,
+      );
     } else if (verdict.clean) {
       console.log(
         `✓ PROVEN — ${obligations} obligation(s) discharged, zero violations. No declared guard, invariant, transaction or aggregate boundary can be broken by this tree.`,

@@ -311,6 +311,23 @@ export function checkGraph(graph, options = {}) {
         /(^|[:/\- ])(account|accounts|settings|admin|me|profile|2fa|mfa|totp|webhooks?|hooks?|devices?|tokens?|api[_-]?keys?|applications?|integrations?)([/:\- ]|$)/i.test(
           ep.label,
         );
+      // Account creation — the REST spelling of sign-up (the RealWorld API spec names
+      // `POST /api/users` "Registration"; microblog's API does the same). Audit 01-12 defect 6:
+      // both read critical. Evidence-bound, not a name test alone: POST on a user COLLECTION
+      // (no id segment), AND every write an INSERT into a user table. An update, a delete, a
+      // second table, or an id in the path keeps the critical; the authenticated-area
+      // abstention above applies unchanged. Same advisory as `/register`, same visibility.
+      const accountCreation =
+        /^POST\s+(?:\/[^/\s]+)*\/(?:users?|members?)\/?$/i.test(ep.label) &&
+        !/[:{<]/.test(ep.label) &&
+        writes.length > 0 &&
+        writes.every(
+          (w) =>
+            w.effect.meta.op === 'insert' &&
+            /^(app_?)?(users?|members?)(_?entity)?$/i.test(
+              String(w.effect.meta.table ?? ''),
+            ),
+        );
       const expectedPublic =
         !credentialGated &&
         !authenticatedArea &&
@@ -318,7 +335,8 @@ export function checkGraph(graph, options = {}) {
           ep.label,
         ) ||
           /\.well-known/i.test(ep.label) ||
-          callbackish);
+          callbackish ||
+          accountCreation);
       const softened = credentialGated || expectedPublic;
       findings.push({
         rule: 'UNGUARDED_MUTATION',
@@ -326,16 +344,24 @@ export function checkGraph(graph, options = {}) {
         ...(credentialGated
           ? { advisory: true, credentialFamily: family }
           : expectedPublic
-            ? { advisory: true, expectedPublic: true }
+            ? {
+                advisory: true,
+                expectedPublic: true,
+                ...(accountCreation ? { accountCreation: true } : {}),
+              }
             : {}),
         entrypoint: ep.id,
         message: credentialGated
           ? `${ep.label} mutates ${fmtStates(writes)} with no modeled guard — but the body checks ${family} and can refuse; verify that credential's scope covers the mutation`
-          : expectedPublic
-            ? `${ep.label} mutates ${fmtStates(writes)} with no modeled guard — but its path matches a public-by-design signature (auth / oauth / callback / health / metrics); confirm this endpoint is meant to be unauthenticated`
-            : `${ep.label} mutates ${fmtStates(writes)} with no guard anywhere on the path${
-                tainted.length ? ' — and request data flows straight into the write' : ''
-              }`,
+          : expectedPublic && accountCreation
+            ? `${ep.label} creates a ${fmtStates(writes)} row with no modeled guard — the REST shape of sign-up; confirm this endpoint is meant to be public, and that it cannot set privileged fields (role, is_admin) from the request`
+            : expectedPublic
+              ? `${ep.label} mutates ${fmtStates(writes)} with no modeled guard — but its path matches a public-by-design signature (auth / oauth / callback / health / metrics); confirm this endpoint is meant to be unauthenticated`
+              : `${ep.label} mutates ${fmtStates(writes)} with no guard anywhere on the path${
+                  tainted.length
+                    ? ' — and request data flows straight into the write'
+                    : ''
+                }`,
         evidence: writes.map((w) => `${w.effect.id} (${locOf(w.effect)})`),
         ...(tainted.length && !softened ? { tainted: true } : {}),
       });
@@ -822,7 +848,7 @@ function inferOwnershipModel(tableName, statesByTable, seen = new Set(), depth =
 // (fixtures) / 71%+ (corpus); the hollow cases (cal-api-v2, 175 routes / 1 effect) are
 // ~0%. 5% cleanly separates them with headroom. Coverage-gating only downgrades a CLEAN
 // app (findings.length === 0) → it can never hide a real finding behind SURFACE.
-const COVERAGE_FLOOR = 0.05;
+export const COVERAGE_FLOOR = 0.05;
 
 // The PROVEN-COMPLETE line. A clean app whose coverage sits between the floor and this bar
 // resolved a real slice of its behavior — enough to say "no violation in what I saw" — but
@@ -867,8 +893,24 @@ export function verdictOf(
   // so it only ever downgrades a would-be-PROVEN app, never masks a NOT_PROVEN one
   // (surfaceOnly outranks NOT_PROVEN in the verdict word, so this MUST stay clean-only).
   const lowCoverage = coverage != null && coverage < COVERAGE_FLOOR && hardCount === 0;
+  // A CLEAN app that changes state but on which SPARDA saw NO guard at all is not a proof
+  // that its writes are protected: "0 violations" there means the guards were invisible,
+  // not absent (measured: the FastAPI template on Python 3.12, whose dependency module
+  // does not parse — 22 routes, 0 guards, 155 obligations "discharged", PROVEN (PARTIAL),
+  // exit 0). Only when high-risk blind spots remain — the place an unseen guard (or an
+  // unseen violation) can hide; an app whose whole surface was read and that genuinely
+  // carries no guard is judged by its findings as before. Same clean-only guard as
+  // lowCoverage, so it can never mask a finding.
+  const blindToGuards =
+    graph != null &&
+    provableBehavior > 0 &&
+    hardCount === 0 &&
+    blindHigh > 0 &&
+    !graph.nodes.some((n) => n.kind === 'guard');
   const surfaceOnly =
-    provable && entrypoints > 0 && (provableBehavior === 0 || lowCoverage);
+    provable &&
+    entrypoints > 0 &&
+    (provableBehavior === 0 || lowCoverage || blindToGuards);
   // guard provenance: how many guards did SPARDA actually VERIFY (see a deny path in
   // the body) vs only assert by name (opaque middleware/decorators it couldn't read).
   // As of the type-lock (ADR-070) this is LOAD-BEARING: a clean mutation route protected

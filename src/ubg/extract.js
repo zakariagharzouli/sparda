@@ -440,6 +440,13 @@ const DB_KNOWN_READ = new Set([
   'iterate',
   'tolist',
   'toarray',
+  // TypeORM QueryBuilder terminal READS (audit 01-12 defect 4: a read-only builder ending in
+  // `qb.getCount()` / `getMany()` made GET /articles an "unguarded mutation" in RealWorld)
+  'getcount',
+  'getmanyandcount',
+  'getrawmany',
+  'getrawone',
+  'getexists',
 ]);
 // Plumbing / chaining / promise / introspection / wiring on a DB handle — never an effect. Also
 // parks the ambiguous raw-SQL methods (`raw`/`query`/`execute`) OUT of the opaque-write fallback:
@@ -496,6 +503,31 @@ const DB_NON_EFFECT = new Set([
   'raw',
   'query',
   'execute',
+  // TypeORM QueryBuilder CONSTRUCTION — building a query does no I/O. Only shaping methods:
+  // the write verbs of a builder (`insert` / `update` / `delete` / `softDelete` / `set` /
+  // `values` / `orUpdate`) are deliberately NOT here, so a write builder still raises the
+  // opaque-write obligation exactly as before.
+  'createquerybuilder',
+  'where',
+  'andwhere',
+  'orwhere',
+  'orderby',
+  'addorderby',
+  'groupby',
+  'addgroupby',
+  'having',
+  'andhaving',
+  'leftjoin',
+  'leftjoinandselect',
+  'innerjoin',
+  'innerjoinandselect',
+  'addselect',
+  'offset',
+  'limit',
+  'skip',
+  'take',
+  'setparameter',
+  'setparameters',
   'exec',
   'command',
   'sql',

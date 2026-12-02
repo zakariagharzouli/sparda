@@ -26,7 +26,6 @@ describe('release sync: all registry manifests agree with package.json', () => {
       'server.json version': server.version,
       'server.json packages[0].version': server.packages[0].version,
       'glama.json version': glama.version,
-      'extensions/vscode/package.json version': vscode.version,
     };
     const drifted = Object.entries(fields).filter(([, v]) => v !== version);
     expect(
@@ -34,6 +33,18 @@ describe('release sync: all registry manifests agree with package.json', () => {
       `these version fields drifted from package.json (${version}) — bump them together ` +
         `before publish: ${drifted.map(([k, v]) => `${k}=${v}`).join(', ')}`,
     ).toEqual([]);
+  });
+
+  it('the VS Code extension carries its OWN version, described in its own CHANGELOG (ADR-120)', () => {
+    expect(vscode.version).toMatch(/^\d+\.\d+\.\d+$/);
+    const log = fs.readFileSync(
+      path.join(root, 'extensions/vscode/CHANGELOG.md'),
+      'utf8',
+    );
+    expect(
+      log.includes(`\n## ${vscode.version}\n`),
+      `extensions/vscode/CHANGELOG.md has no "## ${vscode.version}" entry — describe what changed for extension users before publishing it`,
+    ).toBe(true);
   });
 
   it('the MCP server identity matches the npm package identity', () => {
