@@ -9,6 +9,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-02
+
+### Fixed
+
+- `gate` and `review` no longer report a pass over a comparison that could not see:
+  with no route, no state-changing behavior, coverage under the floor, or no guard on
+  either side, an empty delta is `NO PROOF` (gate exit 3, JSON `ok: null`), never
+  `CLEAN` or `PROVEN`. `gate --arm` warns when the frozen baseline is already blind.
+- A clean app that changes state, on which no guard was seen while high-risk blind spots
+  remain, is `SURFACE`, never `PROVEN` or `PARTIAL`.
+- `apocalypse` prints `PROVEN (PARTIAL)` where `prove` and the badge do, instead of a
+  bare `PROVEN`.
+- FastAPI: a mount prefix read from a settings object (`prefix=settings.API_V1_STR`)
+  through a closed grammar; a pydantic `BaseSettings` default is declared as an
+  assumption. Guards carried by `Annotated[T, Depends(fn)]` aliases are read, and
+  `status.HTTP_401_UNAUTHORIZED` / `HTTP_403_FORBIDDEN` count as denials.
+- Flask: application factories (`create_app()`) and blueprints whose routes live in
+  sibling modules are read. A route decorator in a file no app or mount reaches is
+  declared as an unknown handler instead of being lost.
+- Python 3.14 `except A, B:` (PEP 758) is read on older interpreters through its
+  equivalent form, and declared. A Python module that cannot be parsed is a high-risk
+  blind spot naming the host Python version.
+- A read-only TypeORM QueryBuilder is no longer counted as a write; write builders still
+  are.
+- A `POST` on a user collection that only inserts into a user table is reported like a
+  sign-up route (advisory), not as a critical unguarded mutation.
+- `review`: an unchanged tree no longer shows a coverage drop.
+- `init` now sees every route `prove` sees.
+
+### Limitations
+
+- Python syntax newer than the host interpreter, other than PEP 758, is declared rather
+  than read.
+- Writes through SQLModel sessions are not attributed to a table yet, so apps using them
+  can be `PARTIAL` at best.
+
 ## [0.74.0] - 2026-11-30
 
 ### Added

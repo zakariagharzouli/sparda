@@ -40,25 +40,48 @@ jobs:
       - name: Run Release Gate
         run: npm run release:check
 
-      # VSCE_PAT is required for the VS Code Marketplace extension publish.
-      # NPM Trusted Publishing relies on OIDC id-token without static secrets.
-      - name: Check secrets
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "UNVERIFIED: VSCE_PAT is not set — refusing to report a release we cannot perform."
-            exit 1
-          fi
-
+      # NPM Trusted Publishing relies on the OIDC id-token, without static secrets.
       - name: Publish to NPM
         run: npm publish
+
+  # The VS Code extension is versioned on its OWN (ADR-120): it runs the project's installed
+  # engine and does not bundle it, so a new engine reaches its users without a republish. It is
+  # published only when its version is not on the Marketplace yet, in a job that can never
+  # block or undo the npm release above (an expired marketplace token used to stop the whole
+  # release before npm on 0.74.0).
+  vscode:
+    name: Publish VS Code extension (when its version is new)
+    needs: release
+    runs-on: ubuntu-latest
+    if: github.repository == 'zakariagharzouli/sparda'
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.14.0
 
       # `@vscode/vsce`, pinned: the bare `vsce` package is the deprecated old name, and an
       # unpinned `npx` resolves whatever is newest at publish time — the one moment the toolchain
       # must not be a moving target.
-      - name: Publish to VS Code Marketplace
-        run: npx --yes @vscode/vsce@3.9.2 publish
+      - name: Publish if this extension version is not on the Marketplace
         working-directory: extensions/vscode
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          id=$(node -p "const p=require('./package.json'); p.publisher + '.' + p.name")
+          if npx --yes @vscode/vsce@3.9.2 show "$id" --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.exit(JSON.parse(s).versions.some(v=>v.version===process.argv[1])?0:1))" "$version"; then
+            echo "Extension $id@$version is already on the Marketplace — nothing to publish."
+            exit 0
+          fi
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::Extension $id@$version is new but VSCE_PAT is not set — not published."
+            exit 1
+          fi
+          npx --yes @vscode/vsce@3.9.2 publish

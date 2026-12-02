@@ -315,13 +315,15 @@ describe('the release artefacts it guards are actually in sync right now', () =>
     expect(manifestChecks(pkg.version, onDisk)).toEqual([]);
   });
 
-  it('the VS Code extension is one of them — it ships on its OWN command', () => {
-    // `npm publish` fires prepublishOnly and therefore the gate. `npm run publish:vscode`
-    // shells straight to `vsce publish`. So the extension's version is the one artefact
-    // that can drift while every other check stays green — which is 0.69.0's failure with
-    // a different artefact in the blank. Listing it here is what makes `release:check`
-    // refuse a release where the marketplace would advertise a different version.
-    expect(MANIFEST_FIELDS.map(([f]) => f)).toContain('extensions/vscode/package.json');
+  it('the VS Code extension is NOT tied to the engine version (ADR-120)', () => {
+    // It was, to stop the marketplace advertising a version that did not match (0.69.0's
+    // failure with another artefact). But the extension does not bundle the engine: it runs
+    // the project's installed sparda-mcp. Lockstep forced a marketplace republish (and a
+    // token) for every engine release, and an expired token blocked 0.74.0 before npm.
+    // Its own version is now locked to its own CHANGELOG instead (release-sync.test.js).
+    expect(MANIFEST_FIELDS.map(([f]) => f)).not.toContain(
+      'extensions/vscode/package.json',
+    );
   });
 
   it('the CHANGELOG describes the current version', () => {

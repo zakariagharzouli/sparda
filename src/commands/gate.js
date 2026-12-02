@@ -32,6 +32,12 @@ import { compileUBG } from '../ubg/compile.js';
 import { canonicalizeGraph } from '../ubg/schema.js';
 import { checkGraph, diffGraphs } from '../ubg/apocalypse.js';
 import { atomicWriteFileSync as atomicWrite } from '../server/persistence.js';
+import { surveyBlindspots } from '../ubg/blindspots.js';
+import { deltaBlindness } from '../ubg/delta-blindness.js';
+
+// Exit code for "the comparison could not see enough to pass" — distinct from a regression
+// (1, or 2 in hook mode) so CI can tell "you broke something" from "I could not check".
+export const NO_PROOF_EXIT = 3;
 
 // severities that block the edit; medium/info regressions are reported, never fatal
 const BLOCKING = new Set(['critical', 'high']);
@@ -139,6 +145,7 @@ export async function runGate(opts) {
   }
   const candidate = canonicalizeGraph(graph);
   const unparsed = unparsedFiles(report);
+  const coverage = surveyBlindspots(candidate, report).coverage.ratio;
 
   const arm = () => {
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
@@ -147,30 +154,42 @@ export async function runGate(opts) {
 
   if (opts.arm || opts.saveBaseline) {
     arm();
+    const blindAtArm = deltaBlindness(candidate, candidate, { coverage });
     say(
-      `✓ GATE ARMED — baseline frozen (.sparda/ubg.baseline.json). Every edit is now proven against it.`,
+      blindAtArm
+        ? `⚠ GATE ARMED, BUT BLIND — baseline frozen, yet ${blindAtArm.reason}. Edits will be reported as NO PROOF, never as clean, until SPARDA can see this app's protections.`
+        : `✓ GATE ARMED — baseline frozen (.sparda/ubg.baseline.json). Every edit is now proven against it.`,
     );
-    return { armed: true, findings: [] };
+    return { armed: true, findings: [], blind: blindAtArm };
   }
 
   if (!fs.existsSync(baselinePath)) {
     // first run arms instead of failing: a hook must work with zero configuration
     arm();
+    const blindFirst = deltaBlindness(candidate, candidate, { coverage });
     say(
-      `✓ GATE ARMED (first run) — baseline frozen. Future edits are proven against it; re-arm with \`sparda gate --arm\` after intended changes.`,
+      blindFirst
+        ? `⚠ GATE ARMED (first run), BUT BLIND — ${blindFirst.reason}. Edits will be reported as NO PROOF, never as clean.`
+        : `✓ GATE ARMED (first run) — baseline frozen. Future edits are proven against it; re-arm with \`sparda gate --arm\` after intended changes.`,
     );
-    return { armed: true, findings: [] };
+    return { armed: true, findings: [], blind: blindFirst };
   }
 
   const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
   const { findings, blocking, abstained } = gateDelta(baseline, candidate, unparsed);
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  // An empty delta is a pass only if the comparison could see protections to lose.
+  const blind =
+    findings.length === 0 ? deltaBlindness(baseline, candidate, { coverage }) : null;
 
   if (opts.json) {
     console.log(
       JSON.stringify(
         {
-          ok: blocking.length === 0,
+          // null, never true, when the comparison was blind: "no difference seen" over a
+          // surface with nothing visible to lose is not a pass (same contract as abstention)
+          ok: blind ? null : blocking.length === 0,
+          ...(blind ? { noProof: blind } : {}),
           ms: Math.round(ms),
           findings: findings.map((f) => ({ ...f, fix: remediationFor(f) })),
           abstained: abstained.map((f) => f.entrypoint),
@@ -180,7 +199,8 @@ export async function runGate(opts) {
       ),
     );
     if (blocking.length) process.exitCode = 1;
-    return { armed: false, findings };
+    else if (blind) process.exitCode = NO_PROOF_EXIT;
+    return { armed: false, findings, blind };
   }
 
   // Abstention notice: a route vanished only because its file doesn't parse yet.
@@ -193,6 +213,16 @@ export async function runGate(opts) {
   }
 
   if (findings.length === 0) {
+    // Hook mode stays silent either way: silence there is not a claim, and a NO PROOF fired
+    // after every edit would be noise the agent cannot act on. The human surfaces say it.
+    if (blind) {
+      if (!hook && !abstained.length)
+        say(
+          `⚠ GATE NO PROOF — no difference seen, but ${blind.reason}. This is NOT a pass: SPARDA could not see the protections this edit might have removed.`,
+        );
+      if (!hook) process.exitCode = NO_PROOF_EXIT;
+      return { armed: false, findings, blind };
+    }
     if (!hook && !abstained.length)
       say(
         `✓ GATE CLEAN — this edit lost no guard, dropped no route, grew no blast radius (proven vs baseline in ${Math.round(ms)} ms).`,

@@ -74,6 +74,17 @@ const APPS = [
   // failure, one capability later. It is small, so the cost is a second of
   // compile; it is the only place the gate can see this capability at all.
   { name: 'nodegoat', dir: 'nodegoat' },
+  // The first apps of the torture bench (Round 7 #6), from the 01/12 external audit.
+  // Before them the corpus held no FastAPI and no Flask app, so every Python defect the
+  // audit found (0 routes on both, a gate printing CLEAN after a guard removal, a verdict
+  // decided by the host Python version) was invisible to `npm run corpus`.
+  // fastapi/full-stack-fastapi-template: settings prefix, Annotated guards, PEP 758 deps.
+  { name: 'fastapi-template', dir: 'full-stack-fastapi-template/backend' },
+  // miguelgrinberg/microblog: Flask app factory, blueprints split across sibling modules.
+  { name: 'microblog', dir: 'microblog' },
+  // lujakob/nestjs-realworld-example-app: TypeORM QueryBuilder reads, sign-up, and one
+  // real unguarded route (DELETE /users/:slug) that must stay critical.
+  { name: 'nestjs-realworld', dir: 'nestjs-realworld-example-app' },
 ];
 
 // The metrics we pin. Chosen to be drift-SENSITIVE (they move when precision moves) and

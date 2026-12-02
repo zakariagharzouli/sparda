@@ -11,10 +11,72 @@ import { generateExpress } from '../generator/express.js';
 import { generateFastAPI } from '../generator/fastapi.js';
 import { generateNext } from '../generator/nextjs.js';
 import { c, gradient, colorizeJson } from '../ui/style.js';
+import { compileUBG } from '../ubg/compile.js';
 
 const VERSION = JSON.parse(
   fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 ).version;
+
+const HTTP_METHODS = new Set([
+  'get',
+  'post',
+  'put',
+  'patch',
+  'delete',
+  'options',
+  'head',
+]);
+
+// `init` reads routes with the v0 parsers (they carry param schemas the generators need);
+// `prove` reads them with the UBG compiler. Two extractors, two answers: on NodeGoat
+// (`module.exports = function (app, db) { app.get(...) }`) init found 0 routes, declared
+// nothing, and refused to run, while prove found 19 (audit 01-12, defect 5). The compiler is
+// now the floor: every HTTP entrypoint it sees that the v0 parser missed is added, marked
+// `partial` (path params only — the compiler does not type bodies), and named in `skipped`
+// as compiler-sourced, so nothing is silently dropped. Pure: graph in, routes out.
+export function withCompilerRoutes(cwd, routes, skipped = [], compile = compileUBG) {
+  let entrypoints;
+  try {
+    const { graph } = compile(cwd, { write: false });
+    const nodes = graph.nodes.values ? [...graph.nodes.values()] : graph.nodes;
+    entrypoints = nodes.filter((n) => n.kind === 'entrypoint');
+  } catch {
+    return { routes, skipped }; // the compiler is a floor, never a new way to fail init
+  }
+  const key = (method, p) => `${String(method).toLowerCase()} ${p}`;
+  const known = new Set(routes.map((r) => key(r.method, r.path)));
+  const added = [];
+  for (const ep of entrypoints) {
+    const method = String(ep.meta?.method ?? '').toLowerCase();
+    const routePath = ep.meta?.path;
+    if (!HTTP_METHODS.has(method) || typeof routePath !== 'string') continue;
+    if (known.has(key(method, routePath))) continue;
+    known.add(key(method, routePath));
+    const names = [...routePath.matchAll(/:(\w+)|\{(\w+)\}|<(?:\w+:)?(\w+)>/g)].map(
+      (m) => m[1] ?? m[2] ?? m[3],
+    );
+    added.push({
+      method,
+      path: routePath,
+      params: names.map((name) => ({ name, in: 'path', type: 'string', required: true })),
+      // neutral text: source comments must never flow into a tool description an agent reads
+      description: `${method.toUpperCase()} ${routePath}`,
+      confidence: 'partial',
+      source: 'ubg',
+    });
+  }
+  if (!added.length) return { routes, skipped };
+  return {
+    routes: [...routes, ...added],
+    skipped: [
+      ...skipped,
+      ...added.map((r) => ({
+        reason: `route found by the compiler, not by the v0 parser — no body schema: ${r.method.toUpperCase()} ${r.path}`,
+        risk: 'medium',
+      })),
+    ],
+  };
+}
 
 export async function runInit(opts) {
   const t0 = Date.now();
@@ -26,25 +88,23 @@ export async function runInit(opts) {
 
   let routes, skipped, entryAppVars;
   let dynamicGaps = [];
+  const unite = (res) => {
+    ({ routes, skipped } = withCompilerRoutes(opts.cwd, res.routes, res.skipped ?? []));
+  };
   if (stack.framework === 'express') {
-    const res = parseExpressProject(opts.cwd, stack.entryFile);
-    routes = res.routes;
-    skipped = res.skipped;
+    unite(parseExpressProject(opts.cwd, stack.entryFile));
     s.stop(
       `Stack detected: ${c.cyan(`Express (${stack.moduleType.toUpperCase()})`)} — entry: ${stack.entryFile}, port: ${stack.port}`,
     );
   } else if (stack.framework === 'fastapi') {
     const res = parseFastAPIProject(opts.cwd, stack.entryFile, stack.pythonCmd);
-    routes = res.routes;
-    skipped = res.skipped;
+    unite(res);
     entryAppVars = res.entryAppVars;
     s.stop(
       `Stack detected: ${c.cyan('FastAPI')} — entry: ${stack.entryFile}, port: ${stack.port}`,
     );
   } else if (stack.framework === 'nextjs') {
-    const res = parseNextProject(opts.cwd, stack.entryFile);
-    routes = res.routes;
-    skipped = res.skipped;
+    unite(parseNextProject(opts.cwd, stack.entryFile));
     s.stop(
       `Stack detected: ${c.cyan('Next.js (App Router)')} — app dir: ${stack.entryFile}/, port: ${stack.port}`,
     );

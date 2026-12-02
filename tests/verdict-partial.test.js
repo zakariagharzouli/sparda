@@ -7,10 +7,13 @@
 import { describe, it, expect } from 'vitest';
 import { verdictOf } from '../src/ubg/apocalypse.js';
 
-// minimal clean whole-app graph: one entrypoint, one provable (db_write) effect, no findings
+// minimal clean whole-app graph: one entrypoint, one guard, one provable (db_write) effect,
+// no findings. The guard matters since the blind-to-guards rung: a clean app on which
+// SPARDA saw no guard at all, with high-risk blind spots left, is SURFACE (see below).
 const cleanGraph = {
   nodes: [
     { id: 'entrypoint:GET /x', kind: 'entrypoint', label: 'GET /x', meta: {} },
+    { id: 'guard:auth', kind: 'guard', label: 'auth', meta: { verified: true } },
     {
       id: 'effect:1',
       kind: 'effect',
@@ -19,6 +22,39 @@ const cleanGraph = {
   ],
   edges: [],
 };
+const noGuardGraph = {
+  ...cleanGraph,
+  nodes: cleanGraph.nodes.filter((n) => n.kind !== 'guard'),
+};
+
+describe('verdict — blind-to-guards rung (FastAPI template, Python 3.12)', () => {
+  it('writes, no guard seen, high-risk blind spots → SURFACE, never PROVEN or PARTIAL', () => {
+    const v = verdictOf([], noGuardGraph, { coverage: 0.24, blindHigh: 23 });
+    expect(v.surfaceOnly).toBe(true);
+  });
+
+  it('writes, no guard, but the whole surface was read → judged by its findings as before', () => {
+    const v = verdictOf([], noGuardGraph, { coverage: 0.9, blindHigh: 0 });
+    expect(v.surfaceOnly).toBe(false);
+    expect(v.complete).toBe(true);
+  });
+
+  it('a finding is never masked: no guard + blind spots + a real violation stays NOT clean', () => {
+    const v = verdictOf(
+      [
+        {
+          rule: 'UNGUARDED_MUTATION',
+          severity: 'critical',
+          entrypoint: 'entrypoint:GET /x',
+        },
+      ],
+      noGuardGraph,
+      { coverage: 0.9, blindHigh: 5 },
+    );
+    expect(v.surfaceOnly).toBe(false);
+    expect(v.clean).toBe(false);
+  });
+});
 
 describe('verdict — PROVEN-COMPLETE vs PARTIAL', () => {
   it('high coverage → complete PROVEN', () => {
