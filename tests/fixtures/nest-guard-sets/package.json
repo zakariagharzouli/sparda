@@ -1,0 +1,9 @@
+{
+  "name": "nest-guard-sets-fixture",
+  "private": true,
+  "dependencies": {
+    "@nestjs/common": "^10.0.0",
+    "@nestjs/core": "^10.0.0",
+    "@nestjs/passport": "^10.0.0"
+  }
+}

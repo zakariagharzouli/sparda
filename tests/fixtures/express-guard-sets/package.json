@@ -1,0 +1,6 @@
+{
+  "name": "express-guard-sets",
+  "private": true,
+  "main": "src/app.js",
+  "dependencies": { "express": "4.21.2", "express-session": "1.18.1", "mongoose": "8.8.0" }
+}

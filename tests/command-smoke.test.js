@@ -68,15 +68,17 @@ describe('runApocalypse (wrapper)', () => {
     expect(out).toContain('PROVEN');
   });
 
-  it('does NOT bless a routes-but-no-behavior app as PROVEN: SURFACE ONLY, exit 0, safe', async () => {
+  it('does NOT bless a routes-but-no-behavior app as PROVEN: SURFACE ONLY, exit 3, safe', async () => {
     // an app whose handlers only echo static JSON has nothing to prove — the honest
     // verdict is "surface only", never a green PROVEN (the effect-level NO-PROOF guard).
     const { result, out, exitCode } = await run(runApocalypse, { cwd: CLEAN_APP });
     expect(result.verdict.surfaceOnly).toBe(true);
     expect(result.verdict.clean).toBe(false);
     expect(result.verdict.observed).toBe(0);
-    expect(result.verdict.safe).toBe(true); // not risky → not blocked
-    expect(exitCode).toBe(0);
+    expect(result.verdict.safe).toBe(true); // not risky
+    // …but nothing was proven either: exit 3 (NO PROOF), never the 0 CI reads as a pass
+    // (audit 02/12, D8)
+    expect(exitCode).toBe(3);
     expect(out).toContain('SURFACE ONLY');
     expect(out).not.toContain('✓ PROVEN');
   });

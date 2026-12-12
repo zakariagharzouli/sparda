@@ -195,7 +195,11 @@ export async function runApocalypse(opts) {
     }
   }
 
-  if (!verdict.safe) process.exitCode = 1; // CI gates on this
+  if (!verdict.safe)
+    process.exitCode = 1; // CI gates on this
+  // SURFACE proved nothing (audit 02/12, D8: juice-shop, 1 route read of ~118, exit 0):
+  // a distinct non-zero code, the same NO_PROOF code the gate uses.
+  else if (verdict.surfaceOnly) process.exitCode = 3;
   return { verdict, findings, obligations, blindspots: blind, premise };
 }
 

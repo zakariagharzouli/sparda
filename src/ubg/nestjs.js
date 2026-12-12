@@ -19,6 +19,7 @@ import { createResolver, diMapWithMod, walkAst } from './resolve.js';
 import { nestDirectProviderLinkages, provedProviderBindings } from './nest-provider.js';
 import { mergeStrictReceipts, nestStrictProviderChains } from './nest-strict-chain.js';
 import { staticPathsOf } from './nest-static-path.js';
+import { literalArgs } from './guard-fingerprint.js';
 
 // A synthetic scan carrying ONLY the deny signal — attached to an auth-named guard step
 // when a global guard (APP_GUARD / useGlobalGuards) is PROVEN to deny app-wide. The route
@@ -185,13 +186,16 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
   // them, drop it when it turns out to be metadata, and declare any branch left unread.
   function expandComposites(names, mod, rel) {
     const out = [];
-    const push = (name, srcMod) => {
-      if (!out.some((g) => g.name === name)) out.push({ name, mod: srcMod });
+    out.tags = [];
+    const push = (name, srcMod, args) => {
+      if (!out.some((g) => g.name === name))
+        out.push({ name, mod: srcMod, ...(args ? { args } : {}) });
     };
-    for (const name of names) {
+    for (const entry of names) {
+      const name = typeof entry === 'string' ? entry : entry.name;
       const c = resolveCompositeDecorator(name, mod, compositeCache);
       if (!c) {
-        push(name, mod); // a guard class, or opaque — unchanged behaviour
+        push(name, mod, entry.args); // a guard class, or opaque — unchanged behaviour
         continue;
       }
       // A constituent is imported by the module that DECLARED the composite, never by the
@@ -219,6 +223,11 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
       // protection and dropping it would invent 253 unguarded routes out of nothing.
       // So the drop is conditional on there being no such guard to read the key.
       if (c.metadataOnly && !globalGuardDenies) {
+        // Not protection by itself — but the tag is the ACCESS POLICY a route-level guard
+        // (a RolesGuard reading 'roles') applies. Kept beside the chain, never in it, so the
+        // gate can see `@Roles(admin)` widened to `@Roles(admin, user)` (blind bench 08/12,
+        // N1) without the tag ever counting as a guard.
+        out.tags.push({ name, args: entry.args ?? [] });
         if (!declaredComposites.has(`m:${name}`)) {
           declaredComposites.add(`m:${name}`);
           // NOT a blind spot — a resolved fact. Recorded at low risk so the ledger shows
@@ -280,7 +289,7 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
         // are named, not pathed) — their entrypoints live under a `graphql/` namespace.
         const prefixes = resolver !== undefined ? [''] : ctrlPrefixes;
         const di = diMapWithMod(cls, mod); // prop -> { type, mod that declared it }
-        const classGuards = useGuards(cls.decorators);
+        const classGuards = useGuards(cls.decorators, mod);
 
         for (const m of cls.body.body) {
           if (m.type !== 'ClassMethod' || !m.key || m.key.type !== 'Identifier') continue;
@@ -307,7 +316,7 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
             continue;
           }
           const guards = expandComposites(
-            [...classGuards, ...useGuards(m.decorators)],
+            [...classGuards, ...useGuards(m.decorators, mod)],
             mod,
             rel,
           );
@@ -342,10 +351,11 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
           const scan = engine.handlerScan(m, di, mod, cls);
 
           const baseChain = [
-            ...guards.map(({ name, mod: srcMod }) => {
+            ...guards.map(({ name, mod: srcMod, args }) => {
               const scan = guardStepScan(name, srcMod, false);
               return {
                 name,
+                ...(args ? { callArgs: args } : {}),
                 sourceFile: rel,
                 sourceLine: m.loc?.start.line ?? 0,
                 fn: null,
@@ -397,6 +407,13 @@ export function extractNest(cwd, entryDir, { kernel = null } = {}) {
                 chain: mwSteps.length ? [...mwSteps, ...baseChain] : baseChain,
                 description: '',
                 authOptOut: http.optOut === true, // temp — consumed by the posture pass
+                ...(guards.tags.length
+                  ? {
+                      policyTags: guards.tags.map(
+                        (t) => `${t.name}(${t.args.join(', ')})`,
+                      ),
+                    }
+                  : {}),
               });
             }
         }
@@ -1224,22 +1241,64 @@ const shortSrc = (node) => {
 };
 
 // guards on a class or method: the classes named in `@UseGuards(A, B)` PLUS any
-// decorator that is itself named like an auth/permission gate.
-function useGuards(decorators) {
+// decorator that is itself named like an auth/permission gate. Each entry carries the
+// guard's literal arguments when it is a call (`AuthGuard('jwt')`, `@Roles(Role.admin)`), so
+// the gate can tell `@Roles(admin)` from `@Roles(admin, user)` (blind bench 08/12, N1).
+function useGuards(decorators, mod) {
   const out = [];
+  const aliases = mod ? constGuardAliases(mod) : new Map();
   for (const d of decorators ?? []) {
     const call = d.expression;
     const name = call.type === 'CallExpression' ? idName(call.callee) : idName(call);
     if (name === 'UseGuards' && call.type === 'CallExpression') {
-      for (const arg of call.arguments) {
+      for (const raw of call.arguments) {
+        // `const JwtAuthGuard = AuthGuard('jwt')` then `@UseGuards(JwtAuthGuard)`: the same
+        // guard, named. Read as the call it stands for — the Nest twin of Express's B6/B7 —
+        // or an equivalent refactor reads as GUARD_REMOVED (blind bench 08/12, N4).
+        const arg =
+          raw.type === 'Identifier' && aliases.has(raw.name)
+            ? aliases.get(raw.name)
+            : raw;
         const n = idName(arg);
-        if (n) out.push(n);
+        if (n)
+          out.push(
+            arg.type === 'CallExpression'
+              ? { name: n, args: literalArgs(arg.arguments) }
+              : { name: n },
+          );
       }
       continue;
     }
-    if (name && GUARD_DECORATOR.test(name)) out.push(name);
+    if (name && GUARD_DECORATOR.test(name))
+      out.push(
+        call.type === 'CallExpression'
+          ? { name, args: literalArgs(call.arguments) }
+          : { name },
+      );
   }
   return out;
+}
+
+// Module-level `const X = Factory(...)` bindings (a `const` cannot be reassigned), so a
+// guard named through one is read as the call itself. Classes and imports never qualify.
+const aliasCache = new WeakMap();
+function constGuardAliases(mod) {
+  if (aliasCache.has(mod)) return aliasCache.get(mod);
+  const aliases = new Map();
+  for (const top of mod.ast?.program?.body ?? []) {
+    const node = top.type === 'ExportNamedDeclaration' ? top.declaration : top;
+    if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
+    for (const decl of node.declarations)
+      if (
+        decl.id?.type === 'Identifier' &&
+        decl.init?.type === 'CallExpression' &&
+        decl.init.callee?.type === 'Identifier' &&
+        decl.init.callee.name !== 'require'
+      )
+        aliases.set(decl.id.name, decl.init);
+  }
+  aliasCache.set(mod, aliases);
+  return aliases;
 }
 
 // Custom PARAMETER decorators that inject the authenticated principal into a handler —

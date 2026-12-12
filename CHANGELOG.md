@@ -9,6 +9,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-12
+
+### Fixed
+
+- `gate` compares each route's guards, not only whether one remains: a guard removed
+  while others stay (`GUARD_REMOVED`), a guard with fewer requirements
+  (`auth('manageUsers')` → `auth()`, `GUARD_WEAKENED`), different arguments or a rewritten
+  guard body (`return next()` at the top, `GUARD_CHANGED`), and a new state-changing route
+  with no protecting guard in an app that guards the others (`NEW_UNGUARDED_ROUTE`).
+  App-wide middleware that never refuses no longer counts as protecting a new route.
+- `gate` on a project it cannot compile says `GATE CANNOT READ THIS PROJECT` (exit 3),
+  never a silent pass. `prove` and `apocalypse` exit 3 on a `SURFACE` verdict.
+- `gate` CLEAN no longer says "proven"; it states how many guards were seen and verified.
+- Express: a guard named through `const canManage = auth('manageUsers')` is the same guard.
+- NestJS: a guard named through `const JwtGuard = AuthGuard('jwt')` is the same guard;
+  guard arguments are compared (`AuthGuard('jwt')` vs another strategy), and a
+  `@Roles(...)` access policy widened on a route that keeps its guard reads
+  `GUARD_CHANGED`. A metadata tag still never counts as a guard.
+- Guard arguments written as named constants (`Role.admin`) are compared exactly.
+
 ## [0.75.0] - 2026-12-02
 
 ### Fixed

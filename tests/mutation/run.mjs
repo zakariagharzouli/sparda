@@ -22,6 +22,106 @@ const VITEST = f('node_modules/vitest/vitest.mjs');
 // executing 126 mutants. That test asks the one question this file cannot ask itself: is a
 // mutation still sitting in the working tree right now? (E-108.)
 const BASE_MUTANTS = [
+  // ── NestJS guard aliases, arguments and access policy (blind bench 08/12: N4, N1) ──
+  {
+    desc: "nest gate: `const JwtGuard = AuthGuard('jwt')` is a different guard again",
+    file: 'src/ubg/nestjs.js',
+    find: "          raw.type === 'Identifier' && aliases.has(raw.name)",
+    repl: '          false',
+    test: 'tests/gate-nest-guard-sets.test.js',
+  },
+  {
+    desc: "nest gate: AuthGuard('jwt') -> AuthGuard('anonymous') reads unchanged",
+    file: 'src/ubg/nestjs.js',
+    find: '              ? { name: n, args: literalArgs(arg.arguments) }',
+    repl: '              ? { name: n }',
+    test: 'tests/gate-nest-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: Role.owner -> Role.staff reads as the same opaque argument',
+    file: 'src/ubg/guard-fingerprint.js',
+    find: '    if (dotted) return dotted;',
+    repl: '    void dotted;',
+    test: 'tests/gate-nest-guard-sets.test.js',
+  },
+  {
+    desc: 'nest gate: a metadata access tag is no longer recorded on the route',
+    file: 'src/ubg/nestjs.js',
+    find: '        out.tags.push({ name, args: entry.args ?? [] });',
+    repl: '        void entry;',
+    test: 'tests/gate-nest-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: a widened @Roles(...) policy is never compared',
+    file: 'src/ubg/guard-delta.js',
+    find: "    if (newGuards.length && oldTags.join('|') !== newTags.join('|') && oldTags.length) {",
+    repl: '    if (false) {',
+    test: 'tests/gate-nest-guard-sets.test.js',
+  },
+  // ── gate compares guard SETS, arguments and code (audit 02/12: 7 of 9 regressions passed) ──
+  {
+    desc: 'gate: a guard lost while others remain is invisible again',
+    file: 'src/ubg/guard-delta.js',
+    find: '      if (left >= count) continue;',
+    repl: '      continue;',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: "gate: auth('manageUsers') -> auth() is no longer a weakening",
+    file: 'src/ubg/guard-delta.js',
+    find: '          return newArgs.length < oldArgs.length && subsetOf(newArgs, oldArgs);',
+    repl: '          return false;',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: a guard whose code changed (return next() at the top) reads unchanged',
+    file: 'src/ubg/guard-delta.js',
+    find: '      if ([...oldPrints].every((p) => newPrints.has(p))) continue;',
+    repl: '      continue;',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: a new unguarded DELETE route is never flagged',
+    file: 'src/ubg/guard-delta.js',
+    find: '      if (before.has(ep) || guards.some(protects)) continue;',
+    repl: '      continue;',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: app-wide session middleware counts as a new route protection again',
+    file: 'src/ubg/guard-delta.js',
+    find: '  const protects = (n) => !everywhere.has(keyOf(n)) || Boolean(n.meta?.verified);',
+    repl: '  const protects = () => true;',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'gate: the guard-set comparison is not consulted at all',
+    file: 'src/commands/gate.js',
+    find: '  for (const f of guardDelta(baseline, candidate)) {',
+    repl: '  for (const f of []) {',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'fingerprint: comments count as code (a comment in a guard reads as a rewrite)',
+    file: 'src/ubg/guard-fingerprint.js',
+    find: "      if (SKIP.has(key) || key.startsWith('_')) continue;",
+    repl: "      if (key.startsWith('_')) continue;",
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'express: guard factory arguments are dropped (auth(x) and auth() look the same)',
+    file: 'src/ubg/express.js',
+    find: '        callArgs: literalArgs(arg.arguments),',
+    repl: '        callArgs: null,',
+    test: 'tests/gate-guard-sets.test.js',
+  },
+  {
+    desc: 'express: a guard factory definition is not fingerprinted (return next() inside it is invisible)',
+    file: 'src/ubg/express.js',
+    find: '        fingerprintNode: factoryDefinition(arg.callee, mod),',
+    repl: '        fingerprintNode: null,',
+    test: 'tests/gate-guard-sets.test.js',
+  },
   {
     desc: 'python: the PEP 758 retry never applies (the host version decides what is read again)',
     file: 'src/ubg/fastapi_constants.py',
