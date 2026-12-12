@@ -21,6 +21,7 @@ import { canonicalizeGraph, cmp } from '../ubg/schema.js';
 import { checkGraph, diffGraphs, verdictOf } from '../ubg/apocalypse.js';
 import { surveyBlindspots, coveragePct } from '../ubg/blindspots.js';
 import { deltaBlindness } from '../ubg/delta-blindness.js';
+import { guardDelta } from '../ubg/guard-delta.js';
 import { certifiableOrgan, withPremiseGaps, basisFrom } from '../ubg/premise.js';
 
 const ICONS = { critical: '✗', high: '✗', medium: '⚠', info: '·' };
@@ -43,7 +44,11 @@ export function reviewGraphs(
   baseReport = null,
 ) {
   // protections this deploy REMOVED (guards, invariants, entrypoints, blast radius)
-  const removed = diffGraphs(baseGraph, candidateGraph).findings;
+  const removed = [
+    ...diffGraphs(baseGraph, candidateGraph).findings,
+    // a guard lost among others, weakened, or rewritten (audit 02/12) — same as the gate
+    ...guardDelta(baseGraph, candidateGraph),
+  ];
 
   // provable risks this deploy INTRODUCED: static findings now, minus the ones the
   // base already carried (a pre-existing sin is not this PR's fault).

@@ -12,6 +12,22 @@ import { createResolver, relOf, resolveInstanceMember } from './resolve.js';
 import { captureChain, scopeBindings } from './kernel/bindings.js';
 import { exportsExpressRouter, isRequiredModuleArg } from './express-router-value.js';
 import { factId, makeFact, record } from './kernel/facts.js';
+import { literalArgs } from './guard-fingerprint.js';
+
+// The definition of a guard FACTORY called in a route chain (`auth('manageUsers')`):
+// a function of this module, or the one an import names (or its default export). Only
+// fingerprinted by translate — never scanned or trusted as a guard body.
+function factoryDefinition(callee, mod) {
+  if (callee?.type !== 'Identifier') return null;
+  const local = mod.functions.get(callee.name);
+  if (local) return local.node;
+  const from = mod.imports.get(callee.name);
+  if (!from) return null;
+  const target = parseModule(from);
+  return (
+    (target.functions.get(callee.name) ?? target.functions.get('default'))?.node ?? null
+  );
+}
 
 const traverse = traverseModule.default ?? traverseModule;
 const EXPRESS_PACKAGE = 'express';
@@ -946,12 +962,17 @@ export function extractExpress(cwd, entryFile, { budgetMs, kernel = null } = {})
         };
       }
       // factory middleware: validate(schema), rateLimit({…}) — the factory
-      // name is known, the produced closure is out of static reach (blind node)
+      // name is known, the produced closure is out of static reach (blind node).
+      // What the gate still needs (audit 02/12): the call's literal arguments, so
+      // `auth('manageUsers')` → `auth()` is a visible change, and the factory's own
+      // definition, fingerprinted, so `return next()` added inside it is one too.
       return {
         name,
         sourceFile: relFile,
         sourceLine: arg.loc?.start.line ?? 0,
         fn: null,
+        callArgs: literalArgs(arg.arguments),
+        fingerprintNode: factoryDefinition(arg.callee, mod),
       };
     }
 
@@ -1036,7 +1057,12 @@ export function extractExpress(cwd, entryFile, { budgetMs, kernel = null } = {})
     if (arg.type !== 'Identifier') return null;
 
     const alias = callableAliases.get(arg.name);
-    if (alias)
+    // an auth-library binding (`const requireAuth = expressjwt({…})`) keeps its catalogued,
+    // VERIFIED reading below (ADR-069) instead of the generic factory-call alias
+    if (
+      alias &&
+      !(alias.type === 'CallExpression' && mod.authGuards?.denyBindings?.has(arg.name))
+    )
       return resolveCallable(alias, mod, absFile, relFile, instanceVars, callableAliases);
 
     const local = mod.functions.get(arg.name);
@@ -1799,7 +1825,17 @@ function collectCallableAliases(body) {
     for (const declaration of node.declarations)
       if (
         declaration.id?.type === 'Identifier' &&
-        declaration.init?.type === 'MemberExpression'
+        (declaration.init?.type === 'MemberExpression' ||
+          // `const canManage = auth('manageUsers')` then `.delete(canManage, …)`: the same
+          // guard factory call, named. Audit 02/12 (B6): this equivalent refactor read as
+          // GUARD_REMOVED, critical. `const` only — a `let` may be reassigned later.
+          (node.kind === 'const' &&
+            declaration.init?.type === 'CallExpression' &&
+            // a module binding, not a guard call: `const routes = require('./routes')`
+            !(
+              declaration.init.callee?.type === 'Identifier' &&
+              declaration.init.callee.name === 'require'
+            )))
       )
         aliases.set(declaration.id.name, declaration.init);
   }

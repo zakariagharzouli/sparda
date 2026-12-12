@@ -10,6 +10,7 @@
 //   effect(db_write) ──mutation{op}──▶ state          (linker resolves table)
 //   state ──data_flow{rows}──▶ effect(db_read)
 //   handler ──control_flow──▶ called helper logic     (local call graph)
+import { astFingerprint } from './guard-fingerprint.js';
 import {
   addEdge,
   addNode,
@@ -178,7 +179,11 @@ export function translate({
           async: scan.async,
           ...(scan.sessionAdmission ? { sessionAdmission: scan.sessionAdmission } : {}),
           ...(kind === 'guard'
-            ? { guardType: guardTypeOf(h.name, scan), verified: gf.verified }
+            ? {
+                guardType: guardTypeOf(h.name, scan),
+                verified: gf.verified,
+                ...guardIdentity(h),
+              }
             : {}),
         },
       ),
@@ -247,6 +252,7 @@ function translateRoute(
         inputs: route.params,
         mutating: !SAFE_METHOD.has(route.method.toLowerCase()),
         ...(route.description ? { description: route.description } : {}),
+        ...(route.policyTags?.length ? { policyTags: [...route.policyTags].sort() } : {}),
       },
     ),
   );
@@ -471,7 +477,11 @@ function ensureChainNode(graph, step, scanCache) {
         ...(scan.sessionAdmission ? { sessionAdmission: scan.sessionAdmission } : {}),
         ...(opaque ? { opaque: true } : {}),
         ...(kind === 'guard'
-          ? { guardType: guardTypeOf(step.name, scan), verified: gf.verified }
+          ? {
+              guardType: guardTypeOf(step.name, scan),
+              verified: gf.verified,
+              ...guardIdentity(step),
+            }
           : {}),
         ...(step.role === 'handler' && scan.returnShapes.length
           ? { returnShapes: scan.returnShapes }
@@ -722,6 +732,16 @@ function effectLabel(eff) {
   if (eff.effectType === 'db_read') return `db ${eff.op ?? 'read'} ${eff.table ?? '?'}`;
   if (eff.effectType === 'http_call') return `http ${eff.target}`;
   return `${eff.effectType} ${eff.target ?? ''}`.trim();
+}
+
+// What the gate compares on a guard besides its place (audit 02/12): the hash of its code
+// and the literal arguments of its factory call. Absent when unknown — never invented.
+function guardIdentity(step) {
+  const fingerprint = astFingerprint(step.fn ?? step.fingerprintNode ?? null);
+  return {
+    ...(fingerprint ? { fingerprint } : {}),
+    ...(step.callArgs ? { args: step.callArgs } : {}),
+  };
 }
 
 function guardTypeOf(name, scan) {

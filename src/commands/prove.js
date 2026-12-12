@@ -288,6 +288,9 @@ export async function runProve(opts) {
 function gate(verdict) {
   // exit 1 whenever this is not a positive, riskless proof — the CI contract.
   if (!verdict.safe) process.exitCode = 1;
+  // SURFACE proved nothing (audit 02/12, D8: juice-shop, 1 route read of ~118, exit 0):
+  // a distinct non-zero code, the same NO_PROOF code the gate uses.
+  else if (verdict.surfaceOnly) process.exitCode = 3;
 }
 
 // The sticky-PR-comment body: the badge (rendered inline via shields.io), the verdict line,

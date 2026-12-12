@@ -34,6 +34,7 @@ import { checkGraph, diffGraphs } from '../ubg/apocalypse.js';
 import { atomicWriteFileSync as atomicWrite } from '../server/persistence.js';
 import { surveyBlindspots } from '../ubg/blindspots.js';
 import { deltaBlindness } from '../ubg/delta-blindness.js';
+import { guardDelta } from '../ubg/guard-delta.js';
 
 // Exit code for "the comparison could not see enough to pass" — distinct from a regression
 // (1, or 2 in hook mode) so CI can tell "you broke something" from "I could not check".
@@ -73,11 +74,23 @@ export function gateDelta(baseline, candidate, unparsed = new Set()) {
   );
   const seen = new Set(diff.map(findingKey));
   const all = [...diff, ...introduced.filter((f) => !seen.has(findingKey(f)))];
+  // per-route guard sets, arguments and guard code (audit 02/12): what "still has a
+  // guard" could not see — a guard lost among others, a weakened one, a rewritten one
+  for (const f of guardDelta(baseline, candidate)) {
+    const k = `${findingKey(f)}|${f.message}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    all.push(f);
+  }
 
   const findings = [];
   const abstained = [];
   for (const f of all) {
-    if (REMOVAL_RULES.has(f.rule) && unparsed.has(baseLoc.get(f.entrypoint)))
+    if (
+      (REMOVAL_RULES.has(f.rule) || f.rule === 'GUARD_CHANGED') &&
+      (unparsed.has(baseLoc.get(f.entrypoint)) ||
+        (f.guardFile && unparsed.has(f.guardFile)))
+    )
       abstained.push(f);
     else findings.push(f);
   }
@@ -101,6 +114,12 @@ function locOf(canonical, f) {
 const REMEDIATION = {
   GUARD_REMOVED:
     'restore the guard/auth that protected this route in the baseline — or, if the route is now intentionally public, re-arm',
+  NEW_UNGUARDED_ROUTE:
+    'add the guard the neighbouring routes use (auth / roles) to this new route — or, if it is meant to be public, re-arm',
+  GUARD_WEAKENED:
+    'restore the guard arguments (roles / permissions / scopes) the baseline required — or, if the wider access is intended, re-arm',
+  GUARD_CHANGED:
+    'check that the changed guard still refuses everything it refused (no early `return next()` / `return true`) — then re-arm if intended',
   ENTRYPOINT_REMOVED:
     'restore this route if the removal was unintentional; if it was renamed or removed on purpose, re-arm',
   INVARIANT_REMOVED:
@@ -110,6 +129,13 @@ const REMEDIATION = {
 };
 // A finding always resolves to actionable text: its own rule hint, or a safe generic fallback
 // (never an empty string — the agent must always know its next move).
+// "N guard(s), M verified" — what the CLEAN line actually compared, said plainly.
+function guardCount(graph) {
+  const guards = (graph.nodes ?? []).filter((n) => n.kind === 'guard');
+  const verified = guards.filter((g) => g.meta?.verified).length;
+  return `${guards.length} guard(s), ${verified} verified,`;
+}
+
 export function remediationFor(finding) {
   return (
     REMEDIATION[finding.rule] ??
@@ -135,12 +161,19 @@ export async function runGate(opts) {
     // a false alarm here is worse than silence — but a consumer reading `ok` must not be able
     // to read a pass out of a check that never ran. The gate still exits 0; it just refuses to
     // say the word (ADR-092).
+    // Audit 02/12 (D8): the message said "the tree does not compile yet" on projects that
+    // compile fine but that SPARDA cannot read (an unsupported framework, an entry file it
+    // cannot locate), and exited 0, which CI reads as a pass. It now says what is known —
+    // SPARDA could not build this project's graph — and exits NO_PROOF_EXIT outside hook
+    // mode (in the hook, silence stays silence: it is not a claim, and blocking every edit
+    // of a project SPARDA cannot read would only teach the agent to ignore it).
     if (opts.json)
       console.log(JSON.stringify({ ok: null, abstained: err.message }, null, 2));
     else if (!hook)
       say(
-        `⏳ GATE ABSTAINED — the tree does not compile yet (${err.message}). Fix it, then re-check.`,
+        `⚠ GATE CANNOT READ THIS PROJECT — ${err.message}. Nothing was compared: this is NOT a pass. If the code is mid-edit, re-check once it parses; otherwise SPARDA does not support this project's structure yet.`,
       );
+    if (!hook) process.exitCode = NO_PROOF_EXIT;
     return { armed: false, findings: [], abstained: true };
   }
   const candidate = canonicalizeGraph(graph);
@@ -158,7 +191,7 @@ export async function runGate(opts) {
     say(
       blindAtArm
         ? `⚠ GATE ARMED, BUT BLIND — baseline frozen, yet ${blindAtArm.reason}. Edits will be reported as NO PROOF, never as clean, until SPARDA can see this app's protections.`
-        : `✓ GATE ARMED — baseline frozen (.sparda/ubg.baseline.json). Every edit is now proven against it.`,
+        : `✓ GATE ARMED — baseline frozen (.sparda/ubg.baseline.json). Every edit is now compared against it.`,
     );
     return { armed: true, findings: [], blind: blindAtArm };
   }
@@ -225,13 +258,13 @@ export async function runGate(opts) {
     }
     if (!hook && !abstained.length)
       say(
-        `✓ GATE CLEAN — this edit lost no guard, dropped no route, grew no blast radius (proven vs baseline in ${Math.round(ms)} ms).`,
+        `✓ GATE CLEAN — no recognized guard lost, weakened or rewritten, no route dropped, no new unguarded route, no blast radius grown (${guardCount(candidate)} compared against the baseline in ${Math.round(ms)} ms). A guard SPARDA does not recognize, or a check written inside a handler, is not covered.`,
       );
     return { armed: false, findings };
   }
 
   say(
-    `✗ SPARDA GATE — this edit changed the app's proven behavior (${Math.round(ms)} ms, deterministic):`,
+    `✗ SPARDA GATE — this edit changed the app's protections (${Math.round(ms)} ms, deterministic):`,
   );
   for (const f of findings) {
     say(`  [${f.severity}] ${f.rule} — ${f.message}${locOf(candidate, f)}`);
