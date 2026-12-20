@@ -375,6 +375,13 @@ fine-grained per-person access policies and a signed, tamper-evident audit log �
 planned for a future paid tier. The open core stands on its own; nothing here is
 crippled to upsell you.
 
+## Maker
+
+SPARDA is built by [Residual Labs](https://residual-labs.fr/sparda), an engineering lab based in Moissy-Cramayel, France (Seine-et-Marne).
+Residual Labs also builds custom business software and tested AI automations for small and mid-sized companies:
+[logiciel métier sur mesure](https://residual-labs.fr/logiciel-metier-sur-mesure) ·
+[automatisation IA en Seine-et-Marne](https://residual-labs.fr/automatisation-ia-seine-et-marne).
+
 ## License
 [Business Source License 1.1](./LICENSE) — free to use, including in production.
 You may not resell SPARDA or offer it as a competing commercial service.
