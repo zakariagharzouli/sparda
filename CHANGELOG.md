@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.76.2] - 2026-12-20
+
+### Fixed
+
+- Align the package homepage identity test with the Residual Labs product URL.
+
 ## [0.76.1] - 2026-12-20
 
 ### Changed

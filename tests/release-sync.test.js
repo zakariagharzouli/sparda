@@ -73,10 +73,13 @@ describe('adversarial identity contract: platforms maintain distinct namespaces'
 
   it('strictly points public GitHub repository URLs to zakariagharzouli/sparda', () => {
     expect(pkg.repository.url).toBe('git+https://github.com/zakariagharzouli/sparda.git');
-    expect(pkg.homepage).toBe('https://github.com/zakariagharzouli/sparda#readme');
     expect(pkg.bugs.url).toBe('https://github.com/zakariagharzouli/sparda/issues');
     expect(server.repository.url).toBe('https://github.com/zakariagharzouli/sparda');
     expect(vscode.repository.url).toBe('https://github.com/zakariagharzouli/sparda.git');
+  });
+
+  it('links the package homepage to the Residual Labs product page', () => {
+    expect(pkg.homepage).toBe('https://residual-labs.fr/sparda');
   });
 
   it('preserves MCP server namespace and Glama maintainer without blind renaming', () => {
