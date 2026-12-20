@@ -29,3 +29,10 @@ output — no telemetry, no network calls of its own.
 ---
 
 By [Residual Labs](https://residual-labs.fr) · [github.com/zakariagharzouli/sparda](https://github.com/zakariagharzouli/sparda) · BUSL-1.1
+
+## Maker
+
+SPARDA is built by [Residual Labs](https://residual-labs.fr/sparda), an engineering lab based in Moissy-Cramayel, France (Seine-et-Marne).
+Residual Labs also builds custom business software and tested AI automations for small and mid-sized companies:
+[logiciel métier sur mesure](https://residual-labs.fr/logiciel-metier-sur-mesure) ·
+[automatisation IA en Seine-et-Marne](https://residual-labs.fr/automatisation-ia-seine-et-marne).

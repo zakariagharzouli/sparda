@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.73.1
+- Add the Residual Labs homepage and maker links to the Marketplace listing.
+
 ## 0.73.0
 - **The version on the Marketplace since September 2026.** No change to the extension since
   0.71.0: it runs the `sparda-mcp` engine installed in your project, so engine releases reach

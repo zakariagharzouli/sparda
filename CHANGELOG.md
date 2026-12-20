@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.76.1] - 2026-12-20
+
+### Changed
+
+- Add Residual Labs homepage and author links to package metadata and update the VS Code listing.
+
 ## [0.76.0] - 2026-12-12
 
 ### Fixed

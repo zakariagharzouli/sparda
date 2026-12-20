@@ -1,6 +1,6 @@
 {
   "$schema": "https://glama.ai/mcp/schemas/server.json",
-  "version": "0.76.0",
+  "version": "0.76.1",
   "maintainers": [
     "zyx77550"
   ]
